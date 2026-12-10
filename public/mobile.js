@@ -23,6 +23,8 @@ const modalRef = document.getElementById('modalRef');
 const modalStatus = document.getElementById('modalStatus');
 const demoPayBtn = document.getElementById('demoPayBtn');
 const closeModalBtn = document.getElementById('closeModalBtn');
+const pushPhoneInput = document.getElementById('pushPhoneInput');
+const sendPushBtn = document.getElementById('sendPushBtn');
 
 // Selector de prioridad
 document.querySelectorAll('.tier-btn').forEach((btn) => {
@@ -202,7 +204,7 @@ async function createCodiOrder({ songId, customTitle, customArtist, title, artis
   }
 
   currentOrderId = data.id;
-  currentPendingSong = { id: songId, title, artist, youtubeId, duration, thumbnail };
+  currentPendingSong = { id: songId, title, artist, youtubeId, duration, thumbnail, customTitle, customArtist };
 
   modalSongTitle.textContent = title || data.concept;
   modalAmount.textContent = `$${Number(data.amount).toFixed(2)} MXN`;
@@ -212,9 +214,61 @@ async function createCodiOrder({ songId, customTitle, customArtist, title, artis
   modalStatus.style.color = 'var(--cyan)';
   demoPayBtn.style.display = data.mode === 'demo' ? 'inline-flex' : 'none';
   demoPayBtn.disabled = false;
+  if (sendPushBtn) sendPushBtn.disabled = false;
 
   paymentModal.classList.add('open');
   startPollingStatus(data.id);
+}
+
+if (sendPushBtn) {
+  sendPushBtn.addEventListener('click', async () => {
+    if (!currentPendingSong) return;
+    const phone = (pushPhoneInput?.value || '').replace(/\D/g, '');
+    if (!/^\d{10}$/.test(phone)) {
+      alert('Ingresa tu número celular de 10 dígitos');
+      return;
+    }
+
+    sendPushBtn.disabled = true;
+    modalStatus.textContent = 'Enviando notificación CoDi a tu celular...';
+    modalStatus.style.color = 'var(--gold)';
+
+    try {
+      const requestedBy = requestedByEl.value.trim() || 'Anónimo';
+      const res = await fetch('/api/codi/pn', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          songId: currentPendingSong.id,
+          customTitle: currentPendingSong.customTitle,
+          customArtist: currentPendingSong.customArtist,
+          title: currentPendingSong.title,
+          artist: currentPendingSong.artist,
+          youtubeId: currentPendingSong.youtubeId,
+          tier: selectedTier,
+          requestedBy,
+          phoneNumber: phone
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        modalStatus.textContent = data.error || 'No se pudo enviar la notificación CoDi';
+        modalStatus.style.color = 'var(--accent)';
+        sendPushBtn.disabled = false;
+        return;
+      }
+
+      currentOrderId = data.id;
+      modalRef.textContent = `Notificación CoDi enviada al ${phone} (Ref. ${data.numRef})`;
+      modalStatus.textContent = 'Revisa la notificación de tu banco y autoriza el pago.';
+      modalStatus.style.color = 'var(--cyan)';
+      startPollingStatus(data.id);
+    } catch (_) {
+      modalStatus.textContent = 'Error de conexión al enviar notificación CoDi';
+      modalStatus.style.color = 'var(--accent)';
+      sendPushBtn.disabled = false;
+    }
+  });
 }
 
 // Polling de respaldo conservador (cada 6s, máx 20 intentos) para cuidar cuota API; WebSocket avisa al instante

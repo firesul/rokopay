@@ -115,17 +115,95 @@ class PeyService {
   }
 
   /**
-   * Consulta el estado de un QR CoDi (en vivo vía GET /transaction/codi/qr/:id o en memoria si es Demo).
+   * Crea una Notificación Push CoDi a un celular de 10 dígitos (o simulación en Demo).
    */
-  async checkQrStatus(codiQrId) {
-    const order = this.orders.get(codiQrId);
+  async createCodiPush({ amount, phoneNumber, concept, metadata }) {
+    const cleanPhone = String(phoneNumber || '').replace(/\D/g, '');
+    if (!/^\d{10}$/.test(cleanPhone)) {
+      throw new Error('Ingresa un número celular válido de 10 dígitos');
+    }
+    const cleanConcept = String(concept || 'RokoPay - Cancion').slice(0, 40);
+    const numRef = String(Math.floor(100000 + Math.random() * 900000));
+
+    if (this.isDemoMode) {
+      const txId = `demo_pn_${crypto.randomBytes(6).toString('hex')}`;
+      const order = {
+        id: txId,
+        codiId: `0000000000${numRef}0000`,
+        type: 'pn',
+        phoneNumber: cleanPhone,
+        amount: Number(amount),
+        concept: cleanConcept,
+        numRef,
+        status: 'PENDING',
+        metadata,
+        createdAt: Date.now(),
+        mode: 'demo'
+      };
+      this.orders.set(txId, order);
+      return order;
+    }
+
+    const payloadBody = {
+      amount: Number(amount),
+      phoneNumber: cleanPhone,
+      concept: cleanConcept,
+      expiration: 360,
+      numRef,
+      metadata
+    };
+    if (this.bankAccountId) {
+      payloadBody.bankAccountId = this.bankAccountId;
+    }
+
+    const res = await fetch(`${PEY_BASE_URL}/codi/pn`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payloadBody)
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.message || data?.error || `Pey Push API error (${res.status})`);
+    }
+
+    const txId = data.transactionId || data.id;
+    const order = {
+      id: txId,
+      codiId: data.codiId || null,
+      type: 'pn',
+      phoneNumber: cleanPhone,
+      amount: Number(amount),
+      concept: cleanConcept,
+      numRef,
+      status: 'PENDING',
+      metadata,
+      createdAt: Date.now(),
+      mode: 'live'
+    };
+    this.orders.set(txId, order);
+    return order;
+  }
+
+  /**
+   * Consulta el estado de un cobro CoDi (QR o Push Notification).
+   */
+  async checkQrStatus(orderId) {
+    const order = this.orders.get(orderId);
     if (!order) return null;
     if (order.status === 'PAID' || order.mode === 'demo') {
       return order;
     }
 
     try {
-      const res = await fetch(`${PEY_BASE_URL}/transaction/codi/qr/${encodeURIComponent(codiQrId)}`, {
+      const endpoint =
+        order.type === 'pn'
+          ? `${PEY_BASE_URL}/transaction/${encodeURIComponent(orderId)}`
+          : `${PEY_BASE_URL}/transaction/codi/qr/${encodeURIComponent(orderId)}`;
+      const res = await fetch(endpoint, {
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
           'Content-Type': 'application/json'
@@ -133,12 +211,20 @@ class PeyService {
       });
       if (res.ok) {
         const txData = await res.json();
-        const txs = Array.isArray(txData) ? txData : txData?.transactions || [txData];
-        const paidTx = txs.find((t) => t && t.status === 'PAID');
-        if (paidTx) {
-          order.status = 'PAID';
-          order.transactionId = paidTx.id || paidTx.transactionId || codiQrId;
-          order.paidAt = paidTx.datePaid || new Date().toISOString();
+        if (order.type === 'pn') {
+          if (txData && txData.status === 'PAID') {
+            order.status = 'PAID';
+            order.transactionId = txData.id || orderId;
+            order.paidAt = txData.datePaid || new Date().toISOString();
+          }
+        } else {
+          const txs = Array.isArray(txData) ? txData : txData?.transactions || [txData];
+          const paidTx = txs.find((t) => t && t.status === 'PAID');
+          if (paidTx) {
+            order.status = 'PAID';
+            order.transactionId = paidTx.id || paidTx.transactionId || orderId;
+            order.paidAt = paidTx.datePaid || new Date().toISOString();
+          }
         }
       }
     } catch (err) {

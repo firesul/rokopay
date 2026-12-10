@@ -116,8 +116,20 @@
       </div>
 
       <div id="modalRef" style="font-size:0.8rem; color:var(--muted); margin-bottom:10px;"></div>
-      <div id="modalStatus" style="font-weight:600; color:var(--cyan); margin-bottom:14px;">
+      <div id="modalStatus" style="font-weight:600; color:var(--cyan); margin-bottom:12px;">
         Escanea el QR con tu app bancaria para pagar con CoDi.
+      </div>
+
+      <div style="border-top:1px solid var(--border); padding-top:12px; margin-bottom:12px; text-align:left;">
+        <label for="pushPhoneInput" style="display:block; font-size:0.78rem; color:var(--muted); margin-bottom:6px;">
+          ¿Pides desde este mismo celular? Recibe el cobro por notificación CoDi:
+        </label>
+        <div style="display:flex; gap:8px;">
+          <input id="pushPhoneInput" class="input" type="tel" inputmode="numeric" maxlength="10" placeholder="Celular 10 dígitos" style="padding:9px 11px;" />
+          <button id="sendPushBtn" class="btn btn-cyan" type="button" style="white-space:nowrap; padding:9px 12px; font-size:0.84rem;">
+            Enviar CoDi
+          </button>
+        </div>
       </div>
 
       <div style="display:flex; flex-direction:column; gap:8px;">

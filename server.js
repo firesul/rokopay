@@ -56,6 +56,12 @@ app.post('/api/webhooks/pey', express.raw({ type: 'application/json' }), (req, r
       if (result) {
         enqueueOrderIfNeeded(result.order, payload.amount);
       }
+    } else if (eventType === 'codi.pn.payment_received' && payload?.transactionId) {
+      const result = peyService.markOrderPaid(payload.transactionId, payload.transactionId);
+
+      if (result) {
+        enqueueOrderIfNeeded(result.order, payload.amount);
+      }
     }
 
     return res.status(200).json({ received: true });
@@ -175,6 +181,64 @@ app.post('/api/codi/qr', async (req, res) => {
   } catch (err) {
     console.error('Error creando QR CoDi:', err.message);
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Crear cobro por Notificación Push CoDi (10 dígitos) vía API de Pey
+app.post('/api/codi/pn', async (req, res) => {
+  try {
+    const {
+      songId,
+      tier = 'normal',
+      requestedBy = 'Anónimo',
+      customTitle,
+      customArtist,
+      title: bodyTitle,
+      artist: bodyArtist,
+      youtubeId: bodyYoutubeId,
+      phoneNumber
+    } = req.body || {};
+
+    const song = rokoQueue.findSong(songId);
+    const resolvedTitle = song?.title || customTitle || bodyTitle;
+    if (!resolvedTitle) {
+      return res.status(400).json({ error: 'Selecciona una canción válida' });
+    }
+
+    const plan = PRICING[tier] || PRICING.normal;
+    const title = String(resolvedTitle).slice(0, 60);
+    const artist = String(song?.artist || customArtist || bodyArtist || 'YouTube').slice(0, 50);
+    const youtubeId = String(bodyYoutubeId || song?.youtubeId || '5w3Q6eC0R2E').slice(0, 32);
+
+    const order = await peyService.createCodiPush({
+      amount: plan.amount,
+      phoneNumber,
+      concept: `RokoPay: ${title}`.slice(0, 40),
+      metadata: {
+        songId: song?.id || songId || `yt-${youtubeId}`,
+        title,
+        artist,
+        youtubeId,
+        coverColor: song?.coverColor || '#ff5a1f',
+        requestedBy: String(requestedBy || 'Anónimo').slice(0, 24),
+        priority: plan.priority,
+        room: 'astralx'
+      }
+    });
+
+    res.status(200).json({
+      id: order.id,
+      codiId: order.codiId,
+      amount: order.amount,
+      concept: order.concept,
+      numRef: order.numRef,
+      status: order.status,
+      mode: order.mode,
+      type: 'pn'
+    });
+  } catch (err) {
+    console.error('Error enviando Notificación Push CoDi:', err.message);
+    res.status(400).json({ error: err.message });
   }
 });
 
