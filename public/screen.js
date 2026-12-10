@@ -1,5 +1,5 @@
 let ytPlayer = null;
-let ytReady = false;
+let ytReady = Boolean(window.YT && window.YT.Player);
 let activeQueueId = null;
 let pendingYoutubeId = null;
 let advancingNext = false;
@@ -77,16 +77,41 @@ function mountYouTubePlayer(youtubeId) {
       }
     }
   });
+  startPlaybackWatchdog();
 }
 
-window.onYouTubeIframeAPIReady = function () {
+function onYtApiReady() {
   ytReady = true;
   if (pendingYoutubeId && !ytPlayer) {
     const idToPlay = pendingYoutubeId;
     pendingYoutubeId = null;
     mountYouTubePlayer(idToPlay);
   }
-};
+}
+
+window.onYouTubeIframeAPIReady = onYtApiReady;
+
+// Respaldo por si iframe_api cargó antes de que screen.js registrara onYouTubeIframeAPIReady
+const ytInitCheck = setInterval(() => {
+  if (window.YT && window.YT.Player) {
+    clearInterval(ytInitCheck);
+    if (!ytReady) onYtApiReady();
+  }
+}, 300);
+
+// Respaldo directo de postMessage de YouTube por si onStateChange no se dispara
+window.addEventListener('message', (event) => {
+  if (!event.origin || !event.origin.includes('youtube.com')) return;
+  try {
+    const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+    if (
+      (data?.event === 'onStateChange' && data?.info === 0) ||
+      (data?.event === 'infoDelivery' && data?.info?.playerState === 0)
+    ) {
+      advanceToNextSong();
+    }
+  } catch (_) {}
+});
 
 async function loadRoomQr() {
   const res = await fetch('/api/room-qr');
