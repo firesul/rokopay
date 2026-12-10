@@ -1,9 +1,14 @@
 let selectedTier = 'normal';
 let currentOrderId = null;
+let currentPendingSong = null;
 let pollTimer = null;
+let searchTimer = null;
 let isDemoMode = true;
 
+const HISTORY_KEY = 'rokopay_history_v1';
+
 const songListEl = document.getElementById('songList');
+const listSectionLabelEl = document.getElementById('listSectionLabel');
 const searchInputEl = document.getElementById('searchInput');
 const requestedByEl = document.getElementById('requestedBy');
 const modeBadgeEl = document.getElementById('modeBadge');
@@ -28,36 +33,139 @@ document.querySelectorAll('.tier-btn').forEach((btn) => {
   });
 });
 
-async function loadCatalog(query = '') {
-  const res = await fetch(`/api/catalog?q=${encodeURIComponent(query)}`);
-  const data = await res.json();
-  renderCatalog(data.songs || []);
+function getLocalHistory() {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
 }
 
-function renderCatalog(songs) {
-  if (!songs.length) {
-    songListEl.innerHTML = `<div class="card" style="text-align:center; color:var(--muted);">No encontramos canciones con esa búsqueda.</div>`;
-    return;
-  }
+function saveToLocalHistory(song) {
+  if (!song || !song.title) return;
+  const youtubeId = song.youtubeId || '';
+  const thumbnail =
+    song.thumbnail ||
+    (youtubeId ? `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg` : '');
+  const entry = {
+    id: song.id || (youtubeId ? `yt-${youtubeId}` : `custom-${Date.now()}`),
+    youtubeId,
+    title: song.title,
+    artist: song.artist || 'YouTube',
+    duration: song.duration || '',
+    thumbnail
+  };
 
-  songListEl.innerHTML = songs
+  const prev = getLocalHistory().filter(
+    (item) => !(youtubeId && item.youtubeId === youtubeId) && item.title !== entry.title
+  );
+  const next = [entry, ...prev].slice(0, 20);
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+  } catch (_) {}
+}
+
+function renderSkeletonList() {
+  songListEl.innerHTML = Array.from({ length: 4 })
     .map(
-      (s) => `
-    <div class="song-item">
-      <div class="song-info">
-        <div class="song-title">${escapeHtml(s.title)}</div>
-        <div class="song-artist">${escapeHtml(s.artist)}, ${escapeHtml(s.genre)}</div>
-      </div>
-      <button class="btn btn-primary" style="padding:8px 14px; font-size:0.85rem;" onclick="requestSong('${s.id}', '${escapeAttr(s.title)}')">
-        Pedir
-      </button>
-    </div>`
+      () => `
+      <div class="skeleton-row" aria-hidden="true">
+        <div class="skeleton-lines">
+          <div class="skeleton skeleton-line" style="width: 66%;"></div>
+          <div class="skeleton skeleton-line sm" style="width: 40%;"></div>
+        </div>
+        <div class="skeleton skeleton-btn"></div>
+      </div>`
     )
     .join('');
 }
 
-window.requestSong = async function (songId, title) {
-  await createCodiOrder({ songId, title });
+function renderHistory() {
+  const history = getLocalHistory();
+  if (listSectionLabelEl) {
+    listSectionLabelEl.textContent = 'Tu historial de pedidos';
+  }
+  if (!history.length) {
+    songListEl.innerHTML = `
+      <div style="padding:20px 14px; text-align:center; color:var(--muted); font-size:0.9rem;">
+        Busca cualquier canción en YouTube arriba para pedirla con CoDi. Tus pedidos recientes aparecerán aquí.
+      </div>`;
+    return;
+  }
+  renderSongs(history);
+}
+
+async function searchYouTubeSongs(query) {
+  const q = query.trim();
+  if (!q) {
+    renderHistory();
+    return;
+  }
+
+  if (listSectionLabelEl) {
+    listSectionLabelEl.textContent = 'Resultados de YouTube';
+  }
+  renderSkeletonList();
+
+  try {
+    const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}`);
+    const data = await res.json();
+    if (searchInputEl.value.trim() !== q) return;
+    renderSongs(data.songs || []);
+  } catch (_) {
+    songListEl.innerHTML = `
+      <div style="padding:18px 14px; text-align:center; color:var(--muted); font-size:0.9rem;">
+        No se pudo buscar en YouTube en este momento. Intenta de nuevo.
+      </div>`;
+  }
+}
+
+let currentDisplayedSongs = [];
+
+function renderSongs(songs) {
+  currentDisplayedSongs = songs;
+  if (!songs.length) {
+    songListEl.innerHTML = `
+      <div style="padding:18px 14px; text-align:center; color:var(--muted); font-size:0.9rem;">
+        No encontramos canciones con esa búsqueda.
+      </div>`;
+    return;
+  }
+
+  songListEl.innerHTML = songs
+    .map((s, idx) => {
+      const thumbUrl =
+        s.thumbnail ||
+        (s.youtubeId ? `https://i.ytimg.com/vi/${s.youtubeId}/hqdefault.jpg` : '/assets/rokopay-logo.png');
+      const meta = [s.artist, s.duration].filter(Boolean).join(' · ');
+      return `
+      <div class="song-item">
+        <img class="song-thumb" src="${escapeHtml(thumbUrl)}" alt="" loading="lazy" />
+        <div class="song-info">
+          <div class="song-title">${escapeHtml(s.title)}</div>
+          <div class="song-artist">${escapeHtml(meta)}</div>
+        </div>
+        <button class="btn btn-primary" style="padding:8px 14px; font-size:0.85rem;" onclick="requestDisplayedSong(${idx})">
+          Pedir
+        </button>
+      </div>`;
+    })
+    .join('');
+}
+
+window.requestDisplayedSong = async function (index) {
+  const song = currentDisplayedSongs[index];
+  if (!song) return;
+  await createCodiOrder({
+    songId: song.id,
+    title: song.title,
+    artist: song.artist,
+    youtubeId: song.youtubeId,
+    duration: song.duration,
+    thumbnail: song.thumbnail
+  });
 };
 
 document.getElementById('customOrderBtn').addEventListener('click', async () => {
@@ -67,10 +175,10 @@ document.getElementById('customOrderBtn').addEventListener('click', async () => 
     alert('Escribe el nombre de la canción');
     return;
   }
-  await createCodiOrder({ customTitle, customArtist, title: customTitle });
+  await createCodiOrder({ customTitle, customArtist, title: customTitle, artist: customArtist || 'Pedido especial' });
 });
 
-async function createCodiOrder({ songId, customTitle, customArtist, title }) {
+async function createCodiOrder({ songId, customTitle, customArtist, title, artist, youtubeId, duration, thumbnail }) {
   const requestedBy = requestedByEl.value.trim() || 'Anónimo';
   const res = await fetch('/api/codi/qr', {
     method: 'POST',
@@ -79,6 +187,9 @@ async function createCodiOrder({ songId, customTitle, customArtist, title }) {
       songId,
       customTitle,
       customArtist,
+      title,
+      artist,
+      youtubeId,
       tier: selectedTier,
       requestedBy
     })
@@ -91,6 +202,8 @@ async function createCodiOrder({ songId, customTitle, customArtist, title }) {
   }
 
   currentOrderId = data.id;
+  currentPendingSong = { id: songId, title, artist, youtubeId, duration, thumbnail };
+
   modalSongTitle.textContent = title || data.concept;
   modalAmount.textContent = `$${Number(data.amount).toFixed(2)} MXN`;
   modalQrImg.src = data.qrImage;
@@ -104,9 +217,17 @@ async function createCodiOrder({ songId, customTitle, customArtist, title }) {
   startPollingStatus(data.id);
 }
 
+// Polling de respaldo conservador (cada 6s, máx 20 intentos) para cuidar cuota API; WebSocket avisa al instante
 function startPollingStatus(orderId) {
   if (pollTimer) clearInterval(pollTimer);
+  let attempts = 0;
   pollTimer = setInterval(async () => {
+    attempts += 1;
+    if (attempts > 20) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+      return;
+    }
     try {
       const res = await fetch(`/api/codi/status/${encodeURIComponent(orderId)}`);
       if (!res.ok) return;
@@ -115,11 +236,21 @@ function startPollingStatus(orderId) {
         handleOrderPaid();
       }
     } catch (_) {}
-  }, 2000);
+  }, 6000);
 }
 
 function handleOrderPaid() {
-  if (pollTimer) clearInterval(pollTimer);
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  if (currentPendingSong) {
+    saveToLocalHistory(currentPendingSong);
+    currentPendingSong = null;
+    if (!searchInputEl.value.trim()) {
+      renderHistory();
+    }
+  }
   modalStatus.textContent = 'Pago CoDi confirmado. Tu canción ya está en la pantalla.';
   modalStatus.style.color = '#10b981';
   demoPayBtn.style.display = 'none';
@@ -140,11 +271,22 @@ demoPayBtn.addEventListener('click', async () => {
 
 closeModalBtn.addEventListener('click', () => {
   paymentModal.classList.remove('open');
-  if (pollTimer) clearInterval(pollTimer);
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
 });
 
 searchInputEl.addEventListener('input', (e) => {
-  loadCatalog(e.target.value);
+  const q = e.target.value;
+  if (searchTimer) clearTimeout(searchTimer);
+  if (!q.trim()) {
+    renderHistory();
+    return;
+  }
+  searchTimer = setTimeout(() => {
+    searchYouTubeSongs(q);
+  }, 420);
 });
 
 // WebSocket en vivo
@@ -186,9 +328,5 @@ function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 }
 
-function escapeAttr(str) {
-  return String(str).replace(/'/g, "\\'");
-}
-
-loadCatalog();
+renderHistory();
 connectWS();

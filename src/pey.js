@@ -69,7 +69,7 @@ class PeyService {
     const payloadBody = {
       amount: Number(amount),
       concept: cleanConcept,
-      expiration: 360,
+      expiration: 3600,
       numRef,
       generateImage: true,
       metadata
@@ -92,6 +92,12 @@ class PeyService {
       throw new Error(data?.message || data?.error || `Pey API error (${res.status})`);
     }
 
+    const rawQr = data.qrImage || '';
+    const qrImage =
+      rawQr && !rawQr.startsWith('data:')
+        ? `data:image/png;base64,${rawQr}`
+        : rawQr;
+
     const order = {
       id: data.id,
       amount: Number(amount),
@@ -99,7 +105,7 @@ class PeyService {
       numRef,
       status: 'PENDING',
       metadata,
-      qrImage: data.qrImage,
+      qrImage,
       qrString: data.qrString,
       createdAt: Date.now(),
       mode: 'live'

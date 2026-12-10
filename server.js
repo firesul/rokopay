@@ -7,6 +7,7 @@ const QRCode = require('qrcode');
 
 const { RokoQueue, PRICING } = require('./src/queue');
 const { PeyService } = require('./src/pey');
+const { searchYouTube } = require('./src/youtube');
 
 const PORT = Number(process.env.PORT) || 3000;
 const app = express();
@@ -86,6 +87,19 @@ app.get('/api/catalog', (req, res) => {
   });
 });
 
+// Buscador real en YouTube
+app.get('/api/youtube/search', async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    if (!q) return res.json({ songs: [] });
+    const songs = await searchYouTube(q);
+    res.json({ songs });
+  } catch (err) {
+    console.error('Error buscando en YouTube:', err.message);
+    res.status(502).json({ error: 'No se pudo buscar en YouTube' });
+  }
+});
+
 // QR dinámico para que /screen muestre el enlace hacia la vista móvil /
 app.get('/api/room-qr', async (req, res) => {
   try {
@@ -106,26 +120,37 @@ app.get('/api/room-qr', async (req, res) => {
 // Crear cobro CoDi (QR) vía API de Pey
 app.post('/api/codi/qr', async (req, res) => {
   try {
-    const { songId, tier = 'normal', requestedBy = 'Anónimo', customTitle, customArtist } = req.body || {};
+    const {
+      songId,
+      tier = 'normal',
+      requestedBy = 'Anónimo',
+      customTitle,
+      customArtist,
+      title: bodyTitle,
+      artist: bodyArtist,
+      youtubeId: bodyYoutubeId
+    } = req.body || {};
     const song = rokoQueue.findSong(songId);
+    const resolvedTitle = song?.title || customTitle || bodyTitle;
 
-    if (!song && !customTitle) {
+    if (!resolvedTitle) {
       return res.status(400).json({ error: 'Selecciona una canción válida' });
     }
 
     const plan = PRICING[tier] || PRICING.normal;
-    const title = song ? song.title : String(customTitle).slice(0, 60);
-    const artist = song ? song.artist : String(customArtist || 'Pedido especial').slice(0, 50);
+    const title = String(resolvedTitle).slice(0, 60);
+    const artist = String(song?.artist || customArtist || bodyArtist || 'YouTube').slice(0, 50);
+    const youtubeId = String(bodyYoutubeId || song?.youtubeId || '5w3Q6eC0R2E').slice(0, 32);
 
     const order = await peyService.createCodiQr({
       amount: plan.amount,
       concept: `RokoPay: ${title}`.slice(0, 40),
       metadata: {
-        songId: song?.id || `custom-${Date.now()}`,
+        songId: song?.id || songId || `yt-${youtubeId}`,
         title,
         artist,
-        youtubeId: song?.youtubeId || '5w3Q6eC0R2E',
-        coverColor: song?.coverColor || '#00f5d4',
+        youtubeId,
+        coverColor: song?.coverColor || '#ff5a1f',
         requestedBy: String(requestedBy || 'Anónimo').slice(0, 24),
         priority: plan.priority,
         room: 'astralx'
