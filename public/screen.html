@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RokoPay — Pantalla del Local</title>
+  <link rel="icon" type="image/png" href="/assets/rokopay-logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Share+Tech+Mono&family=Silkscreen:wght@400;700&family=Zen+Dots&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="toast" class="toast"></div>
+
+  <div class="screen-layout">
+    <!-- Escenario principal -->
+    <div class="stage-card">
+      <div>
+        <div class="header" style="margin-bottom:14px;">
+          <div style="display:flex; align-items:center; gap:12px;">
+            <span class="logo" style="font-size:1.7rem;">
+              <img src="/assets/rokopay-logo.png" alt="RokoPay" class="logo-mark" style="width:36px; height:36px;" />
+              <span>RokoPay</span>
+            </span>
+            <span id="screenModeBadge" class="badge badge-demo">Conectando...</span>
+          </div>
+          <div style="display:flex; gap:10px; align-items:center;">
+            <button id="nextSongBtn" class="btn btn-ghost" type="button">Siguiente</button>
+            <a href="/" class="btn btn-cyan" style="padding:10px 14px; font-size:0.85rem;">Vista Móvil</a>
+          </div>
+        </div>
+
+        <div class="player-wrapper" id="playerWrapper">
+          <div class="idle-stage" id="idleStage">
+            <div class="equalizer">
+              <span></span><span></span><span></span><span></span><span></span>
+            </div>
+            <h2 style="font-size:1.6rem; margin-bottom:6px;">Sin canciones en reproducción</h2>
+            <p style="color:var(--muted);">Escanea el código QR para pedir una canción con CoDi.</p>
+          </div>
+          <div id="ytPlayerContainer" style="width:100%; height:100%; display:none;"></div>
+        </div>
+      </div>
+
+      <div class="stage-footer">
+        <div style="min-width:0; flex:1;">
+          <div id="stageTitle">Esperando pedido...</div>
+          <div id="stageMeta" style="color:var(--muted); font-size:0.9rem;"></div>
+        </div>
+        <div class="telemetry-rack">
+          <div class="telemetry-cell">
+            <div class="telemetry-label">Recaudado</div>
+            <div id="statRevenue" class="telemetry-value" style="color:var(--cyan);">$0.00 MXN</div>
+          </div>
+          <div class="telemetry-cell">
+            <div class="telemetry-label">Canciones pagadas</div>
+            <div id="statCount" class="telemetry-value" style="color:var(--gold);">0</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Barra lateral: QR del local + Cola en vivo -->
+    <div class="sidebar-col">
+      <div class="card" style="text-align:center; margin:0;">
+        <div style="font-size:0.92rem; font-weight:600;">Pide tu canción</div>
+        <div class="qr-box" style="margin:10px auto;">
+          <img id="roomQrImg" src="" alt="QR RokoPay" style="width:166px; height:166px;" />
+        </div>
+        <div class="qr-micro-copy">Escanea y paga con CoDi</div>
+        <div id="roomUrlText" style="font-size:0.74rem; color:var(--muted); word-break:break-all; margin-top:4px;"></div>
+      </div>
+
+      <div class="card queue-panel">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+          <h3 style="font-size:1.05rem;">Cola de reproducción</h3>
+          <span id="queueCountBadge" class="badge badge-live">0 en espera</span>
+        </div>
+        <div id="queueList" class="queue-list-scroll">
+          <div class="skeleton-row" aria-hidden="true">
+            <div class="skeleton-lines">
+              <div class="skeleton skeleton-line" style="width: 65%;"></div>
+              <div class="skeleton skeleton-line sm" style="width: 42%;"></div>
+            </div>
+          </div>
+          <div class="skeleton-row" aria-hidden="true">
+            <div class="skeleton-lines">
+              <div class="skeleton skeleton-line" style="width: 52%;"></div>
+              <div class="skeleton skeleton-line sm" style="width: 35%;"></div>
+            </div>
+          </div>
+          <div class="skeleton-row" aria-hidden="true">
+            <div class="skeleton-lines">
+              <div class="skeleton skeleton-line" style="width: 70%;"></div>
+              <div class="skeleton skeleton-line sm" style="width: 45%;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script src="/screen.js"></script>
+</body>
+</html>

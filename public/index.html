@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RokoPay — Pide tu canción con CoDi</title>
+  <link rel="icon" type="image/png" href="/assets/rokopay-logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Share+Tech+Mono&family=Silkscreen:wght@400;700&family=Zen+Dots&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="mobile-container">
+    <div class="header">
+      <div>
+        <div class="logo">
+          <img src="/assets/rokopay-logo.png" alt="RokoPay" class="logo-mark" />
+          <span>RokoPay</span>
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <span id="modeBadge" class="badge badge-demo">Cargando...</span>
+        <a href="/screen" class="btn btn-ghost" style="padding:6px 10px; font-size:0.78rem;">Pantalla</a>
+      </div>
+    </div>
+
+    <!-- Sonando ahora -->
+    <div class="card now-playing-mini" id="nowPlayingCard">
+      <div class="disc"></div>
+      <div style="min-width:0; flex:1;">
+        <div id="nowPlayingTitle" style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+          Sin música en reproducción
+        </div>
+        <div id="nowPlayingMeta" style="font-size:0.8rem; color:var(--muted);">Cola: 0 canciones</div>
+      </div>
+    </div>
+
+    <!-- Datos del cliente y prioridad -->
+    <div class="card">
+      <div class="input-group">
+        <label for="requestedBy" style="font-size:0.82rem; color:var(--muted);">Tu nombre o mesa</label>
+        <input id="requestedBy" class="input" type="text" placeholder="Ej. Mesa 4 - Saúl" maxlength="24" />
+      </div>
+
+      <label style="font-size:0.82rem; color:var(--muted); display:block; margin-bottom:8px;">Prioridad en la cola</label>
+      <div class="tier-selector">
+        <button type="button" class="tier-btn active" data-tier="normal" id="tierNormal">
+          <div style="font-weight:700;">Normal</div>
+          <div style="font-size:0.82rem; color:var(--cyan);">$0.01 MXN</div>
+        </button>
+        <button type="button" class="tier-btn vip" data-tier="priority" id="tierPriority">
+          <div style="font-weight:700;">Prioridad VIP</div>
+          <div style="font-size:0.82rem; color:var(--gold);">$0.05 MXN</div>
+        </button>
+      </div>
+
+      <input id="searchInput" class="input" type="search" aria-label="Buscar canción, artista o género" placeholder="Buscar canción, artista o género..." />
+    </div>
+
+    <!-- Catálogo -->
+    <div class="song-list" id="songList">
+      <div class="skeleton-row" aria-hidden="true">
+        <div class="skeleton-lines">
+          <div class="skeleton skeleton-line" style="width: 62%;"></div>
+          <div class="skeleton skeleton-line sm" style="width: 38%;"></div>
+        </div>
+        <div class="skeleton skeleton-btn"></div>
+      </div>
+      <div class="skeleton-row" aria-hidden="true">
+        <div class="skeleton-lines">
+          <div class="skeleton skeleton-line" style="width: 74%;"></div>
+          <div class="skeleton skeleton-line sm" style="width: 44%;"></div>
+        </div>
+        <div class="skeleton skeleton-btn"></div>
+      </div>
+      <div class="skeleton-row" aria-hidden="true">
+        <div class="skeleton-lines">
+          <div class="skeleton skeleton-line" style="width: 55%;"></div>
+          <div class="skeleton skeleton-line sm" style="width: 32%;"></div>
+        </div>
+        <div class="skeleton skeleton-btn"></div>
+      </div>
+      <div class="skeleton-row" aria-hidden="true">
+        <div class="skeleton-lines">
+          <div class="skeleton skeleton-line" style="width: 68%;"></div>
+          <div class="skeleton skeleton-line sm" style="width: 40%;"></div>
+        </div>
+        <div class="skeleton skeleton-btn"></div>
+      </div>
+    </div>
+
+    <!-- Pedido personalizado -->
+    <details class="card custom-order-details" style="margin-top:16px;">
+      <summary class="custom-order-summary">
+        <span>Pedir otra canción</span>
+        <span class="custom-order-hint">Personalizada</span>
+      </summary>
+      <div style="display:flex; gap:8px; flex-direction:column; margin-top:12px;">
+        <input id="customTitle" class="input" type="text" placeholder="Nombre de la canción" maxlength="60" />
+        <input id="customArtist" class="input" type="text" placeholder="Artista (opcional)" maxlength="50" />
+        <button id="customOrderBtn" class="btn btn-cyan" type="button">Pedir canción personalizada con CoDi</button>
+      </div>
+    </details>
+  </div>
+
+  <!-- Modal Pago CoDi -->
+  <div class="modal-backdrop" id="paymentModal">
+    <div class="modal">
+      <h2 id="modalSongTitle" style="font-size:1.2rem;"></h2>
+      <div id="modalAmount" style="font-size:1.4rem; font-weight:800; color:var(--gold); margin-top:4px;"></div>
+
+      <div class="qr-box">
+        <img id="modalQrImg" src="" alt="QR CoDi" />
+      </div>
+
+      <div id="modalRef" style="font-size:0.8rem; color:var(--muted); margin-bottom:10px;"></div>
+      <div id="modalStatus" style="font-weight:600; color:var(--cyan); margin-bottom:14px;">
+        Escanea el QR con tu app bancaria para pagar con CoDi.
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <button id="demoPayBtn" class="btn btn-primary" type="button" style="display:none;">
+          Simular pago CoDi
+        </button>
+        <button id="closeModalBtn" class="btn btn-ghost" type="button">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/mobile.js"></script>
+</body>
+</html>

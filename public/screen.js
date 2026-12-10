@@ -1,0 +1,142 @@
+let ytPlayer = null;
+let ytReady = false;
+let activeQueueId = null;
+
+const stageTitle = document.getElementById('stageTitle');
+const stageMeta = document.getElementById('stageMeta');
+const idleStage = document.getElementById('idleStage');
+const ytPlayerContainer = document.getElementById('ytPlayerContainer');
+const queueList = document.getElementById('queueList');
+const queueCountBadge = document.getElementById('queueCountBadge');
+const statRevenue = document.getElementById('statRevenue');
+const statCount = document.getElementById('statCount');
+const screenModeBadge = document.getElementById('screenModeBadge');
+const toastEl = document.getElementById('toast');
+
+window.onYouTubeIframeAPIReady = function () {
+  ytReady = true;
+};
+
+async function loadRoomQr() {
+  const res = await fetch('/api/room-qr');
+  const data = await res.json();
+  document.getElementById('roomQrImg').src = data.qrImage;
+  document.getElementById('roomUrlText').textContent = data.url;
+}
+
+document.getElementById('nextSongBtn').addEventListener('click', async () => {
+  await fetch('/api/screen/next', { method: 'POST' });
+});
+
+function showToast(text) {
+  toastEl.textContent = text;
+  toastEl.classList.add('show');
+  setTimeout(() => toastEl.classList.remove('show'), 4000);
+}
+
+function playYouTube(youtubeId) {
+  idleStage.style.display = 'none';
+  ytPlayerContainer.style.display = 'block';
+
+  if (ytPlayer && typeof ytPlayer.loadVideoById === 'function') {
+    ytPlayer.loadVideoById(youtubeId);
+    return;
+  }
+
+  if (ytReady && window.YT && YT.Player) {
+    ytPlayer = new YT.Player('ytPlayerContainer', {
+      videoId: youtubeId,
+      playerVars: { autoplay: 1, rel: 0, modestbranding: 1 },
+      events: {
+        onStateChange: (e) => {
+          if (e.data === YT.PlayerState.ENDED) {
+            fetch('/api/screen/next', { method: 'POST' });
+          }
+        }
+      }
+    });
+  } else {
+    ytPlayerContainer.innerHTML = `
+      <iframe
+        src="https://www.youtube.com/embed/${encodeURIComponent(youtubeId)}?autoplay=1&rel=0"
+        allow="autoplay; encrypted-media"
+        allowfullscreen>
+      </iframe>`;
+  }
+}
+
+function renderScreenState(state) {
+  if (state.pey) {
+    const isDemo = state.pey.mode === 'demo';
+    screenModeBadge.textContent = isDemo ? 'Modo Demo' : 'CoDi En Vivo';
+    screenModeBadge.className = `badge ${isDemo ? 'badge-demo' : 'badge-live'}`;
+  }
+
+  statRevenue.textContent = `$${Number(state.stats?.totalRevenue || 0).toFixed(2)} MXN`;
+  statCount.textContent = String(state.stats?.totalSongsPaid || 0);
+  queueCountBadge.textContent = `${state.queue.length} en espera`;
+
+  if (state.nowPlaying) {
+    const np = state.nowPlaying;
+    stageTitle.textContent = `${np.title}, ${np.artist}`;
+    stageMeta.textContent = `Pedida por ${np.requestedBy}${np.priority ? ' (VIP)' : ''}`;
+
+    if (activeQueueId !== np.queueId) {
+      activeQueueId = np.queueId;
+      playYouTube(np.youtubeId);
+    }
+  } else {
+    activeQueueId = null;
+    stageTitle.textContent = 'Esperando pedido...';
+    stageMeta.textContent = 'Escanea el QR para pedir la siguiente canción';
+    idleStage.style.display = 'block';
+    ytPlayerContainer.style.display = 'none';
+  }
+
+  if (!state.queue.length) {
+    queueList.innerHTML = `<div style="color:var(--muted); text-align:center; padding:24px 0;">La cola está vacía.</div>`;
+  } else {
+    queueList.innerHTML = state.queue
+      .map(
+        (item, idx) => `
+      <div class="queue-item ${item.priority ? 'vip' : ''}">
+        <div style="min-width:0;">
+          <div style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+            #${idx + 1} ${escapeHtml(item.title)}
+          </div>
+          <div style="font-size:0.8rem; color:var(--muted);">
+            ${escapeHtml(item.artist)}, por <strong>${escapeHtml(item.requestedBy)}</strong>
+          </div>
+        </div>
+        ${item.priority ? '<span class="badge badge-vip">VIP</span>' : '<span style="font-size:0.78rem; color:var(--cyan);">Normal</span>'}
+      </div>`
+      )
+      .join('');
+  }
+}
+
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(`${proto}//${location.host}`);
+
+  ws.onmessage = (evt) => {
+    const msg = JSON.parse(evt.data);
+    if (msg.type === 'state') {
+      renderScreenState(msg.data);
+    } else if (msg.type === 'event' && msg.event === 'payment_confirmed') {
+      const s = msg.data?.song;
+      if (s) {
+        showToast(`Pago CoDi recibido: "${s.title}" por ${s.requestedBy}`);
+      }
+    }
+  };
+
+  ws.onclose = () => setTimeout(connectWS, 2000);
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+loadRoomQr();
+connectWS();

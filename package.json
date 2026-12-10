@@ -1,0 +1,29 @@
+{
+  "name": "rokopay",
+  "version": "1.0.0",
+  "description": "RokoPay — Rockola Digital en Tiempo Real con CoDi y API de Pey (Hackatón México 2026)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/firesul/rokopay.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/firesul/rokopay/issues"
+  },
+  "homepage": "https://github.com/firesul/rokopay#readme",
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "qrcode": "^1.5.4",
+    "standardwebhooks": "^1.4.2",
+    "ws": "^8.23.2"
+  }
+}
