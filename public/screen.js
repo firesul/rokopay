@@ -1,6 +1,8 @@
 let ytPlayer = null;
 let ytReady = false;
 let activeQueueId = null;
+let pendingYoutubeId = null;
+let advancingNext = false;
 
 const stageTitle = document.getElementById('stageTitle');
 const stageMeta = document.getElementById('stageMeta');
@@ -13,8 +15,51 @@ const statCount = document.getElementById('statCount');
 const screenModeBadge = document.getElementById('screenModeBadge');
 const toastEl = document.getElementById('toast');
 
+async function advanceToNextSong() {
+  if (advancingNext) return;
+  advancingNext = true;
+  try {
+    await fetch('/api/screen/next', { method: 'POST' });
+  } finally {
+    setTimeout(() => {
+      advancingNext = false;
+    }, 800);
+  }
+}
+
+function mountYouTubePlayer(youtubeId) {
+  ytPlayerContainer.innerHTML = '<div id="ytPlayerFrame"></div>';
+  ytPlayer = new YT.Player('ytPlayerFrame', {
+    videoId: youtubeId,
+    playerVars: {
+      autoplay: 1,
+      rel: 0,
+      modestbranding: 1,
+      playsinline: 1
+    },
+    events: {
+      onReady: (e) => {
+        e.target.playVideo();
+      },
+      onStateChange: (e) => {
+        if (e.data === YT.PlayerState.ENDED) {
+          advanceToNextSong();
+        }
+      },
+      onError: () => {
+        setTimeout(advanceToNextSong, 2000);
+      }
+    }
+  });
+}
+
 window.onYouTubeIframeAPIReady = function () {
   ytReady = true;
+  if (pendingYoutubeId && !ytPlayer) {
+    const idToPlay = pendingYoutubeId;
+    pendingYoutubeId = null;
+    mountYouTubePlayer(idToPlay);
+  }
 };
 
 async function loadRoomQr() {
@@ -24,9 +69,7 @@ async function loadRoomQr() {
   document.getElementById('roomUrlText').textContent = data.url;
 }
 
-document.getElementById('nextSongBtn').addEventListener('click', async () => {
-  await fetch('/api/screen/next', { method: 'POST' });
-});
+document.getElementById('nextSongBtn').addEventListener('click', advanceToNextSong);
 
 function showToast(text) {
   toastEl.textContent = text;
@@ -44,21 +87,12 @@ function playYouTube(youtubeId) {
   }
 
   if (ytReady && window.YT && YT.Player) {
-    ytPlayer = new YT.Player('ytPlayerContainer', {
-      videoId: youtubeId,
-      playerVars: { autoplay: 1, rel: 0, modestbranding: 1 },
-      events: {
-        onStateChange: (e) => {
-          if (e.data === YT.PlayerState.ENDED) {
-            fetch('/api/screen/next', { method: 'POST' });
-          }
-        }
-      }
-    });
+    mountYouTubePlayer(youtubeId);
   } else {
+    pendingYoutubeId = youtubeId;
     ytPlayerContainer.innerHTML = `
       <iframe
-        src="https://www.youtube.com/embed/${encodeURIComponent(youtubeId)}?autoplay=1&rel=0"
+        src="https://www.youtube.com/embed/${encodeURIComponent(youtubeId)}?autoplay=1&rel=0&enablejsapi=1"
         allow="autoplay; encrypted-media"
         allowfullscreen>
       </iframe>`;
@@ -87,6 +121,7 @@ function renderScreenState(state) {
     }
   } else {
     activeQueueId = null;
+    pendingYoutubeId = null;
     stageTitle.textContent = 'Esperando pedido...';
     stageMeta.textContent = 'Escanea el QR para pedir la siguiente canción';
     idleStage.style.display = 'block';
