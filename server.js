@@ -17,6 +17,25 @@ const wss = new WebSocketServer({ server });
 const rokoQueue = new RokoQueue();
 const peyService = new PeyService();
 
+function enqueueOrderIfNeeded(order, amountOverride) {
+  if (!order || order.enqueued) return null;
+  order.enqueued = true;
+  const meta = order.metadata || {};
+  const added = rokoQueue.enqueuePaidSong({
+    songId: meta.songId,
+    title: meta.title,
+    artist: meta.artist,
+    youtubeId: meta.youtubeId,
+    coverColor: meta.coverColor,
+    requestedBy: meta.requestedBy,
+    amount: amountOverride || order.amount,
+    priority: meta.priority === true || meta.priority === 'true',
+    transactionId: order.transactionId
+  });
+  broadcastEvent('payment_confirmed', { orderId: order.id, song: added });
+  return added;
+}
+
 // Webhook de Pey requiere rawBody ANTES de express.json() para verificar firma Standard Webhooks
 app.post('/api/webhooks/pey', express.raw({ type: 'application/json' }), (req, res) => {
   try {
@@ -34,21 +53,8 @@ app.post('/api/webhooks/pey', express.raw({ type: 'application/json' }), (req, r
       const codiQrId = payload.codiQrId || payload.id;
       const result = peyService.markOrderPaid(codiQrId, payload.transactionId);
 
-      if (result && !result.alreadyPaid) {
-        const { order } = result;
-        const meta = order.metadata || {};
-        const added = rokoQueue.enqueuePaidSong({
-          songId: meta.songId,
-          title: meta.title,
-          artist: meta.artist,
-          youtubeId: meta.youtubeId,
-          coverColor: meta.coverColor,
-          requestedBy: meta.requestedBy,
-          amount: payload.amount || order.amount,
-          priority: meta.priority === true || meta.priority === 'true',
-          transactionId: order.transactionId
-        });
-        broadcastEvent('payment_confirmed', { orderId: codiQrId, song: added });
+      if (result) {
+        enqueueOrderIfNeeded(result.order, payload.amount);
       }
     }
 
@@ -180,21 +186,8 @@ app.get('/api/codi/status/:id', async (req, res) => {
       return res.status(404).json({ error: 'Cobro no encontrado' });
     }
 
-    if (order.status === 'PAID' && !order.enqueued) {
-      order.enqueued = true;
-      const meta = order.metadata || {};
-      const added = rokoQueue.enqueuePaidSong({
-        songId: meta.songId,
-        title: meta.title,
-        artist: meta.artist,
-        youtubeId: meta.youtubeId,
-        coverColor: meta.coverColor,
-        requestedBy: meta.requestedBy,
-        amount: order.amount,
-        priority: Boolean(meta.priority),
-        transactionId: order.transactionId
-      });
-      broadcastEvent('payment_confirmed', { orderId: order.id, song: added });
+    if (order.status === 'PAID') {
+      enqueueOrderIfNeeded(order);
     }
 
     res.json({
@@ -217,23 +210,8 @@ app.post('/api/codi/demo-pay/:id', (req, res) => {
   if (!result) {
     return res.status(404).json({ error: 'Cobro demo no encontrado' });
   }
-  const { order, alreadyPaid } = result;
-  if (!alreadyPaid && !order.enqueued) {
-    order.enqueued = true;
-    const meta = order.metadata || {};
-    const added = rokoQueue.enqueuePaidSong({
-      songId: meta.songId,
-      title: meta.title,
-      artist: meta.artist,
-      youtubeId: meta.youtubeId,
-      coverColor: meta.coverColor,
-      requestedBy: meta.requestedBy,
-      amount: order.amount,
-      priority: Boolean(meta.priority),
-      transactionId: order.transactionId
-    });
-    broadcastEvent('payment_confirmed', { orderId: order.id, song: added });
-  }
+  const { order } = result;
+  enqueueOrderIfNeeded(order);
   res.json({ ok: true, status: 'PAID', transactionId: order.transactionId });
 });
 
