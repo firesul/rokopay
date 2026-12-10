@@ -173,6 +173,9 @@ function renderScreenState(state) {
   } else {
     activeQueueId = null;
     pendingYoutubeId = null;
+    if (ytPlayer && typeof ytPlayer.stopVideo === 'function') {
+      try { ytPlayer.stopVideo(); } catch (_) {}
+    }
     stageTitle.textContent = 'Esperando pedido...';
     stageMeta.textContent = 'Escanea el QR para pedir la siguiente canción';
     idleStage.style.display = 'block';
