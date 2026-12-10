@@ -3,6 +3,7 @@ let ytReady = false;
 let activeQueueId = null;
 let pendingYoutubeId = null;
 let advancingNext = false;
+let playbackWatchdog = null;
 
 const stageTitle = document.getElementById('stageTitle');
 const stageMeta = document.getElementById('stageMeta');
@@ -27,19 +28,44 @@ async function advanceToNextSong() {
   }
 }
 
+function startPlaybackWatchdog() {
+  if (playbackWatchdog) clearInterval(playbackWatchdog);
+  playbackWatchdog = setInterval(() => {
+    if (!activeQueueId || !ytPlayer) return;
+    try {
+      const state = typeof ytPlayer.getPlayerState === 'function' ? ytPlayer.getPlayerState() : -1;
+      if (state === 0) {
+        advanceToNextSong();
+        return;
+      }
+      if (typeof ytPlayer.getDuration === 'function' && typeof ytPlayer.getCurrentTime === 'function') {
+        const dur = ytPlayer.getDuration();
+        const cur = ytPlayer.getCurrentTime();
+        if (dur > 2 && cur >= dur - 0.6 && state !== 3) {
+          advanceToNextSong();
+        }
+      }
+    } catch (_) {}
+  }, 1500);
+}
+
 function mountYouTubePlayer(youtubeId) {
   ytPlayerContainer.innerHTML = '<div id="ytPlayerFrame"></div>';
   ytPlayer = new YT.Player('ytPlayerFrame', {
+    width: '100%',
+    height: '100%',
     videoId: youtubeId,
     playerVars: {
       autoplay: 1,
       rel: 0,
       modestbranding: 1,
-      playsinline: 1
+      playsinline: 1,
+      origin: window.location.origin
     },
     events: {
       onReady: (e) => {
         e.target.playVideo();
+        startPlaybackWatchdog();
       },
       onStateChange: (e) => {
         if (e.data === YT.PlayerState.ENDED) {
