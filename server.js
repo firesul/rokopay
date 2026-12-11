@@ -7,7 +7,7 @@ const QRCode = require('qrcode');
 
 const { RokoQueue, PRICING } = require('./src/queue');
 const { PeyService } = require('./src/pey');
-const { searchYouTube, extractYouTubeId } = require('./src/youtube');
+const { searchYouTube, extractYouTubeId, fetchYouTubeMeta, parseExternalMusicUrl } = require('./src/youtube');
 
 const PORT = Number(process.env.PORT) || 3000;
 const app = express();
@@ -131,25 +131,38 @@ app.get('/api/room-qr', async (req, res) => {
 
 async function resolveSongTrack({ songId, customTitle, customArtist, bodyTitle, bodyArtist, bodyYoutubeId }) {
   const song = rokoQueue.findSong(songId);
-  const resolvedTitle = song?.title || customTitle || bodyTitle;
-  if (!resolvedTitle) return null;
+  const rawInput = String(song?.title || customTitle || bodyTitle || '').trim();
+  if (!rawInput) return null;
 
-  let title = String(resolvedTitle).slice(0, 60);
+  let title = rawInput.slice(0, 60);
   let artist = String(song?.artist || customArtist || bodyArtist || '').slice(0, 50);
   let youtubeId =
     extractYouTubeId(bodyYoutubeId) ||
-    extractYouTubeId(customTitle) ||
+    extractYouTubeId(rawInput) ||
     song?.youtubeId ||
     null;
 
-  // Si es un pedido personalizado sin youtubeId, buscar automáticamente la mejor coincidencia real en YouTube
+  // Si pegaron un enlace directo de YouTube en customTitle, obtener su título y canal reales
+  if (youtubeId && (extractYouTubeId(rawInput) || /^https?:\/\//i.test(rawInput))) {
+    const meta = await fetchYouTubeMeta(youtubeId);
+    title = meta.title.slice(0, 60);
+    if (!artist || artist === 'Pedido especial') artist = meta.artist.slice(0, 50);
+  }
+
+  // Si es enlace de Spotify/otra plataforma o texto sin youtubeId, buscar automáticamente en YouTube
   if (!youtubeId) {
     try {
-      const searchTerm = [title, artist].filter(Boolean).join(' ');
+      const isExtLink = Boolean(parseExternalMusicUrl(rawInput));
+      const searchTerm = isExtLink ? rawInput : [rawInput, artist !== 'Pedido especial' ? artist : ''].filter(Boolean).join(' ');
       const results = await searchYouTube(searchTerm);
       if (results.length > 0) {
         youtubeId = results[0].youtubeId;
-        if (!artist) artist = results[0].artist;
+        if (isExtLink) {
+          title = results[0].title.slice(0, 60);
+          artist = results[0].artist.slice(0, 50);
+        } else if (!artist || artist === 'Pedido especial') {
+          artist = results[0].artist.slice(0, 50);
+        }
       }
     } catch (err) {
       console.error('Error resolviendo canción personalizada en YouTube:', err.message);
@@ -220,7 +233,9 @@ app.post('/api/codi/qr', async (req, res) => {
       status: order.status,
       qrImage: order.qrImage,
       mode: order.mode,
-      youtubeId: track.youtubeId
+      youtubeId: track.youtubeId,
+      title: track.title,
+      artist: track.artist
     });
   } catch (err) {
     console.error('Error creando QR CoDi:', err.message);
@@ -286,7 +301,9 @@ app.post('/api/codi/pn', async (req, res) => {
       status: order.status,
       mode: order.mode,
       type: 'pn',
-      youtubeId: track.youtubeId
+      youtubeId: track.youtubeId,
+      title: track.title,
+      artist: track.artist
     });
   } catch (err) {
     console.error('Error enviando Notificación Push CoDi:', err.message);

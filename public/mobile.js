@@ -205,10 +205,12 @@ async function createCodiOrder({ songId, customTitle, customArtist, title, artis
 
   currentOrderId = data.id;
   const resolvedYtId = youtubeId || data.youtubeId || '';
+  const resolvedTitle = data.title || title || data.concept;
+  const resolvedArtist = data.artist || artist || 'YouTube';
   currentPendingSong = {
     id: songId,
-    title,
-    artist,
+    title: resolvedTitle,
+    artist: resolvedArtist,
     youtubeId: resolvedYtId,
     duration,
     thumbnail: thumbnail || (resolvedYtId ? `https://i.ytimg.com/vi/${resolvedYtId}/hqdefault.jpg` : ''),
@@ -216,7 +218,7 @@ async function createCodiOrder({ songId, customTitle, customArtist, title, artis
     customArtist
   };
 
-  modalSongTitle.textContent = title || data.concept;
+  modalSongTitle.textContent = resolvedTitle;
   modalAmount.textContent = `$${Number(data.amount).toFixed(2)} MXN`;
   modalQrImg.src = data.qrImage;
   modalRef.textContent = `Referencia ${data.numRef} (${data.mode === 'live' ? 'CoDi Banxico' : 'Demo'})`;
