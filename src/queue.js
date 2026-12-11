@@ -80,6 +80,15 @@ const PRICING = {
   priority: { label: 'Prioridad VIP ⚡', amount: 0.05, priority: true }
 };
 
+const MAX_SEEN_TRANSACTIONS = 2000;
+
+function sanitizeQueueText(value, maxLen) {
+  return String(value ?? '')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
 class RokoQueue {
   constructor() {
     this.catalog = [...DEFAULT_CATALOG];
@@ -89,6 +98,17 @@ class RokoQueue {
     this.totalRevenue = 0;
     this.totalSongsPaid = 0;
     this.listeners = new Set();
+    this.seenTransactionIds = new Set();
+  }
+
+  _recordTransactionId(txId) {
+    if (!txId) return;
+    this.seenTransactionIds.add(txId);
+    while (this.seenTransactionIds.size > MAX_SEEN_TRANSACTIONS) {
+      const oldest = this.seenTransactionIds.values().next().value;
+      if (oldest === undefined) break;
+      this.seenTransactionIds.delete(oldest);
+    }
   }
 
   subscribe(fn) {
@@ -104,7 +124,7 @@ class RokoQueue {
   }
 
   getCatalog(query = '') {
-    const q = query.trim().toLowerCase();
+    const q = sanitizeQueueText(query, 220).toLowerCase();
     if (!q) return this.catalog;
     return this.catalog.filter(
       (s) =>
@@ -123,21 +143,33 @@ class RokoQueue {
    * Si es prioridad, se inserta antes de las canciones normales (después de otras VIP ya en espera).
    */
   enqueuePaidSong({ songId, title, artist, youtubeId, coverColor, requestedBy, amount, priority, transactionId }) {
+    const cleanTxId = sanitizeQueueText(transactionId, 128) || null;
+    if (cleanTxId && this.seenTransactionIds.has(cleanTxId)) {
+      return null;
+    }
+
     const baseSong = this.findSong(songId);
+    const parsedAmount = Number(amount);
+    const safeAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0.01;
+
     const entry = {
       queueId: `q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      songId: songId || `custom-${Date.now()}`,
-      title: title || baseSong?.title || 'Canción solicitada',
-      artist: artist || baseSong?.artist || 'Artista invitado',
-      youtubeId: youtubeId || baseSong?.youtubeId || '5w3Q6eC0R2E',
-      coverColor: coverColor || baseSong?.coverColor || '#00f5d4',
+      songId: sanitizeQueueText(songId, 128) || `custom-${Date.now()}`,
+      title: sanitizeQueueText(title, 60) || baseSong?.title || 'Canción solicitada',
+      artist: sanitizeQueueText(artist, 50) || baseSong?.artist || 'Artista invitado',
+      youtubeId: sanitizeQueueText(youtubeId, 32) || baseSong?.youtubeId || '5w3Q6eC0R2E',
+      coverColor: sanitizeQueueText(coverColor, 32) || baseSong?.coverColor || '#00f5d4',
       durationSec: baseSong?.durationSec || 210,
-      requestedBy: (requestedBy || 'Anónimo').slice(0, 24),
-      amount: Number(amount) || 0.01,
+      requestedBy: sanitizeQueueText(requestedBy, 24) || 'Anónimo',
+      amount: safeAmount,
       priority: Boolean(priority),
-      transactionId: transactionId || null,
+      transactionId: cleanTxId,
       addedAt: new Date().toISOString()
     };
+
+    if (cleanTxId) {
+      this._recordTransactionId(cleanTxId);
+    }
 
     this.totalRevenue = Number((this.totalRevenue + entry.amount).toFixed(2));
     this.totalSongsPaid += 1;

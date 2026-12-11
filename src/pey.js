@@ -4,6 +4,48 @@ const QRCode = require('qrcode');
 const { Webhook } = require('standardwebhooks');
 
 const PEY_BASE_URL = 'https://api.pey.mx';
+const PEY_TIMEOUT_MS = 10000;
+const MAX_ORDERS = 1000;
+const ORDER_TTL_MS = 2 * 60 * 60 * 1000;
+const MAX_WEBHOOK_IDS = 2000;
+
+function createHttpError(message, statusCode) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+}
+
+function mapUpstreamStatus(status) {
+  if (status === 504) return 504;
+  if (status >= 400 && status < 500 && status !== 401 && status !== 403) {
+    return status;
+  }
+  return 502;
+}
+
+async function fetchPey(url, options = {}) {
+  try {
+    return await fetch(url, {
+      ...options,
+      signal: AbortSignal.timeout(PEY_TIMEOUT_MS)
+    });
+  } catch (err) {
+    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      throw createHttpError('Tiempo de espera agotado al conectar con Pey', 504);
+    }
+    throw createHttpError('No se pudo conectar con el servicio de Pey', 502);
+  }
+}
+
+async function parseResponseJson(res) {
+  const text = await res.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch (_) {
+    return null;
+  }
+}
 
 class PeyService {
   constructor() {
@@ -14,9 +56,41 @@ class PeyService {
       !this.apiKey ||
       String(process.env.DEMO_MODE || '').toLowerCase() === 'true';
 
-    // Almacén en memoria de cobros pendientes/pagados e idempotencia de webhooks
+    // Almacén acotado en memoria de cobros pendientes/pagados e idempotencia de webhooks
     this.orders = new Map();
     this.processedWebhookIds = new Set();
+  }
+
+  _pruneOrders(now = Date.now()) {
+    for (const [key, order] of this.orders) {
+      if (now - (order.createdAt || 0) > ORDER_TTL_MS) {
+        this.orders.delete(key);
+      }
+    }
+  }
+
+  _setOrder(id, order) {
+    if (!id) return;
+    this._pruneOrders();
+    if (this.orders.has(id)) {
+      this.orders.delete(id);
+    }
+    while (this.orders.size >= MAX_ORDERS) {
+      const oldestKey = this.orders.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.orders.delete(oldestKey);
+    }
+    this.orders.set(id, order);
+  }
+
+  _recordWebhookId(webhookId) {
+    if (!webhookId) return;
+    this.processedWebhookIds.add(webhookId);
+    while (this.processedWebhookIds.size > MAX_WEBHOOK_IDS) {
+      const oldest = this.processedWebhookIds.values().next().value;
+      if (oldest === undefined) break;
+      this.processedWebhookIds.delete(oldest);
+    }
   }
 
   getModeInfo() {
@@ -32,7 +106,14 @@ class PeyService {
    * Crea un QR CoDi en Pey (o un QR de simulación si está en modo Demo).
    */
   async createCodiQr({ amount, concept, metadata }) {
-    const cleanConcept = String(concept || 'RokoPay - Cancion').slice(0, 40);
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      throw createHttpError('Monto inválido', 400);
+    }
+    const cleanConcept = String(concept || 'RokoPay - Cancion')
+      .replace(/[\u0000-\u001F\u007F]/g, '')
+      .trim()
+      .slice(0, 40) || 'RokoPay - Cancion';
     const numRef = String(Math.floor(100000 + Math.random() * 900000));
 
     if (this.isDemoMode) {
@@ -40,7 +121,7 @@ class PeyService {
       const qrPayload = JSON.stringify({
         type: 'CODI_DEMO_ROKOPAY',
         id: codiQrId,
-        amount,
+        amount: numericAmount,
         concept: cleanConcept,
         numRef
       });
@@ -52,7 +133,8 @@ class PeyService {
 
       const order = {
         id: codiQrId,
-        amount,
+        type: 'qr',
+        amount: numericAmount,
         concept: cleanConcept,
         numRef,
         status: 'PENDING',
@@ -62,12 +144,12 @@ class PeyService {
         createdAt: Date.now(),
         mode: 'demo'
       };
-      this.orders.set(codiQrId, order);
+      this._setOrder(codiQrId, order);
       return order;
     }
 
     const payloadBody = {
-      amount: Number(amount),
+      amount: numericAmount,
       concept: cleanConcept,
       expiration: 3600,
       numRef,
@@ -78,7 +160,7 @@ class PeyService {
       payloadBody.bankAccountId = this.bankAccountId;
     }
 
-    const res = await fetch(`${PEY_BASE_URL}/codi/qr`, {
+    const res = await fetchPey(`${PEY_BASE_URL}/codi/qr`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
@@ -87,9 +169,15 @@ class PeyService {
       body: JSON.stringify(payloadBody)
     });
 
-    const data = await res.json();
+    const data = await parseResponseJson(res);
     if (!res.ok) {
-      throw new Error(data?.message || data?.error || `Pey API error (${res.status})`);
+      throw createHttpError(
+        data?.message || data?.error || `Pey API error (${res.status})`,
+        mapUpstreamStatus(res.status)
+      );
+    }
+    if (!data || typeof data !== 'object' || !data.id) {
+      throw createHttpError('Respuesta inválida de Pey al generar QR CoDi', 502);
     }
 
     const rawQr = data.qrImage || '';
@@ -100,7 +188,8 @@ class PeyService {
 
     const order = {
       id: data.id,
-      amount: Number(amount),
+      type: 'qr',
+      amount: numericAmount,
       concept: cleanConcept,
       numRef,
       status: 'PENDING',
@@ -110,7 +199,7 @@ class PeyService {
       createdAt: Date.now(),
       mode: 'live'
     };
-    this.orders.set(data.id, order);
+    this._setOrder(data.id, order);
     return order;
   }
 
@@ -120,9 +209,16 @@ class PeyService {
   async createCodiPush({ amount, phoneNumber, concept, metadata }) {
     const cleanPhone = String(phoneNumber || '').replace(/\D/g, '');
     if (!/^\d{10}$/.test(cleanPhone)) {
-      throw new Error('Ingresa un número celular válido de 10 dígitos');
+      throw createHttpError('Ingresa un número celular válido de 10 dígitos', 400);
     }
-    const cleanConcept = String(concept || 'RokoPay - Cancion').slice(0, 40);
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      throw createHttpError('Monto inválido', 400);
+    }
+    const cleanConcept = String(concept || 'RokoPay - Cancion')
+      .replace(/[\u0000-\u001F\u007F]/g, '')
+      .trim()
+      .slice(0, 40) || 'RokoPay - Cancion';
     const numRef = String(Math.floor(100000 + Math.random() * 900000));
 
     if (this.isDemoMode) {
@@ -132,7 +228,7 @@ class PeyService {
         codiId: `0000000000${numRef}0000`,
         type: 'pn',
         phoneNumber: cleanPhone,
-        amount: Number(amount),
+        amount: numericAmount,
         concept: cleanConcept,
         numRef,
         status: 'PENDING',
@@ -140,12 +236,12 @@ class PeyService {
         createdAt: Date.now(),
         mode: 'demo'
       };
-      this.orders.set(txId, order);
+      this._setOrder(txId, order);
       return order;
     }
 
     const payloadBody = {
-      amount: Number(amount),
+      amount: numericAmount,
       phoneNumber: cleanPhone,
       concept: cleanConcept,
       expiration: 360,
@@ -156,7 +252,7 @@ class PeyService {
       payloadBody.bankAccountId = this.bankAccountId;
     }
 
-    const res = await fetch(`${PEY_BASE_URL}/codi/pn`, {
+    const res = await fetchPey(`${PEY_BASE_URL}/codi/pn`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
@@ -165,18 +261,25 @@ class PeyService {
       body: JSON.stringify(payloadBody)
     });
 
-    const data = await res.json();
+    const data = await parseResponseJson(res);
     if (!res.ok) {
-      throw new Error(data?.message || data?.error || `Pey Push API error (${res.status})`);
+      throw createHttpError(
+        data?.message || data?.error || `Pey Push API error (${res.status})`,
+        mapUpstreamStatus(res.status)
+      );
     }
 
-    const txId = data.transactionId || data.id;
+    const txId = data?.transactionId || data?.id;
+    if (!txId) {
+      throw createHttpError('Respuesta inválida de Pey al enviar notificación CoDi', 502);
+    }
+
     const order = {
       id: txId,
       codiId: data.codiId || null,
       type: 'pn',
       phoneNumber: cleanPhone,
-      amount: Number(amount),
+      amount: numericAmount,
       concept: cleanConcept,
       numRef,
       status: 'PENDING',
@@ -184,7 +287,7 @@ class PeyService {
       createdAt: Date.now(),
       mode: 'live'
     };
-    this.orders.set(txId, order);
+    this._setOrder(txId, order);
     return order;
   }
 
@@ -203,27 +306,29 @@ class PeyService {
         order.type === 'pn'
           ? `${PEY_BASE_URL}/transaction/${encodeURIComponent(orderId)}`
           : `${PEY_BASE_URL}/transaction/codi/qr/${encodeURIComponent(orderId)}`;
-      const res = await fetch(endpoint, {
+      const res = await fetchPey(endpoint, {
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
           'Content-Type': 'application/json'
         }
       });
       if (res.ok) {
-        const txData = await res.json();
-        if (order.type === 'pn') {
-          if (txData && txData.status === 'PAID') {
-            order.status = 'PAID';
-            order.transactionId = txData.id || orderId;
-            order.paidAt = txData.datePaid || new Date().toISOString();
-          }
-        } else {
-          const txs = Array.isArray(txData) ? txData : txData?.transactions || [txData];
-          const paidTx = txs.find((t) => t && t.status === 'PAID');
-          if (paidTx) {
-            order.status = 'PAID';
-            order.transactionId = paidTx.id || paidTx.transactionId || orderId;
-            order.paidAt = paidTx.datePaid || new Date().toISOString();
+        const txData = await parseResponseJson(res);
+        if (txData && typeof txData === 'object') {
+          if (order.type === 'pn') {
+            if (txData.status === 'PAID') {
+              order.status = 'PAID';
+              order.transactionId = txData.id || orderId;
+              order.paidAt = txData.datePaid || new Date().toISOString();
+            }
+          } else {
+            const txs = Array.isArray(txData) ? txData : txData.transactions || [txData];
+            const paidTx = txs.find((t) => t && t.status === 'PAID');
+            if (paidTx) {
+              order.status = 'PAID';
+              order.transactionId = paidTx.id || paidTx.transactionId || orderId;
+              order.paidAt = paidTx.datePaid || new Date().toISOString();
+            }
           }
         }
       }
@@ -234,8 +339,9 @@ class PeyService {
     return order;
   }
 
-  markOrderPaid(codiQrId, transactionId) {
-    const order = this.orders.get(codiQrId);
+  markOrderPaid(orderId, transactionId) {
+    if (!orderId) return null;
+    const order = this.orders.get(orderId);
     if (!order) return null;
     if (order.status === 'PAID') {
       return { order, alreadyPaid: true };
@@ -244,6 +350,47 @@ class PeyService {
     order.transactionId = transactionId || `tx_${Date.now()}`;
     order.paidAt = new Date().toISOString();
     return { order, alreadyPaid: false };
+  }
+
+  /**
+   * Recupera y registra un cobro pagado desde un webhook cuando el servidor se reinició
+   * o el pedido ya había sido desalojado de memoria.
+   */
+  recoverPaidOrder({ id, type = 'qr', transactionId, amount, metadata }) {
+    if (!id || !metadata || typeof metadata !== 'object') return null;
+    const existing = this.orders.get(id);
+    if (existing) {
+      return this.markOrderPaid(id, transactionId || id);
+    }
+
+    const parsedAmount = Number(amount);
+    const safeAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0.01;
+    const title = String(metadata.title || '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 60);
+
+    const order = {
+      id: String(id),
+      type,
+      amount: safeAmount,
+      concept: (title ? `RokoPay: ${title}` : 'RokoPay - Recuperado').slice(0, 40),
+      numRef: null,
+      status: 'PAID',
+      transactionId: String(transactionId || id),
+      paidAt: new Date().toISOString(),
+      metadata: {
+        songId: metadata.songId,
+        title: metadata.title,
+        artist: metadata.artist,
+        youtubeId: metadata.youtubeId,
+        coverColor: metadata.coverColor,
+        requestedBy: metadata.requestedBy,
+        priority: metadata.priority === true || metadata.priority === 'true'
+      },
+      createdAt: Date.now(),
+      mode: this.isDemoMode ? 'demo' : 'live',
+      recovered: true
+    };
+    this._setOrder(order.id, order);
+    return { order, alreadyPaid: false, recovered: true };
   }
 
   /**
@@ -263,8 +410,12 @@ class PeyService {
       event = JSON.parse(rawBody);
     }
 
+    if (!event || typeof event !== 'object') {
+      throw new Error('Invalid webhook event payload');
+    }
+
     if (webhookId) {
-      this.processedWebhookIds.add(webhookId);
+      this._recordWebhookId(webhookId);
     }
     return { duplicate: false, event };
   }

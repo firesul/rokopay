@@ -17,6 +17,48 @@ const wss = new WebSocketServer({ server });
 const rokoQueue = new RokoQueue();
 const peyService = new PeyService();
 
+function sanitizeText(value, maxLen = 220) {
+  return String(value ?? '')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function isValidOrderId(id) {
+  return (
+    typeof id === 'string' &&
+    id.length > 0 &&
+    id.length <= 128 &&
+    !/[\u0000-\u001F\u007F]/.test(id)
+  );
+}
+
+function resolveTier(rawTier) {
+  const tier = rawTier === undefined ? 'normal' : rawTier;
+  if (typeof tier !== 'string' || !Object.prototype.hasOwnProperty.call(PRICING, tier)) {
+    return null;
+  }
+  return PRICING[tier];
+}
+
+function extractWebhookMetadata(payload) {
+  const raw = payload?.metadata?.externalMetadata ?? payload?.metadata ?? null;
+  if (!raw) return null;
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  return typeof raw === 'object' ? raw : null;
+}
+
+function hasRecoverableSongMeta(meta) {
+  return Boolean(meta && (meta.title || meta.youtubeId || meta.songId));
+}
+
 function enqueueOrderIfNeeded(order, amountOverride) {
   if (!order || order.enqueued) return null;
   order.enqueued = true;
@@ -32,14 +74,24 @@ function enqueueOrderIfNeeded(order, amountOverride) {
     priority: meta.priority === true || meta.priority === 'true',
     transactionId: order.transactionId
   });
-  broadcastEvent('payment_confirmed', { orderId: order.id, song: added });
+  if (added) {
+    broadcastEvent('payment_confirmed', { orderId: order.id, song: added });
+  }
   return added;
 }
 
 // Webhook de Pey requiere rawBody ANTES de express.json() para verificar firma Standard Webhooks
-app.post('/api/webhooks/pey', express.raw({ type: 'application/json' }), (req, res) => {
+app.post('/api/webhooks/pey', express.raw({ type: 'application/json', limit: '64kb' }), (req, res) => {
+  if (!Buffer.isBuffer(req.body)) {
+    return res.status(400).json({ error: 'Invalid webhook payload' });
+  }
+
   try {
     const rawBody = req.body.toString('utf8');
+    if (!rawBody.trim()) {
+      return res.status(400).json({ error: 'Invalid webhook payload' });
+    }
+
     const { duplicate, event } = peyService.verifyWebhook(rawBody, req.headers);
 
     if (duplicate) {
@@ -50,14 +102,46 @@ app.post('/api/webhooks/pey', express.raw({ type: 'application/json' }), (req, r
     const payload = event?.data || event;
 
     if (eventType === 'codi.qr.payment_received' || payload?.codiQrId) {
-      const codiQrId = payload.codiQrId || payload.id;
-      const result = peyService.markOrderPaid(codiQrId, payload.transactionId);
+      const codiQrId = payload?.codiQrId || payload?.id;
+      if (codiQrId) {
+        let result = peyService.markOrderPaid(codiQrId, payload.transactionId);
 
-      if (result) {
-        enqueueOrderIfNeeded(result.order, payload.amount);
+        if (!result) {
+          const recoveredMeta = extractWebhookMetadata(payload);
+          if (hasRecoverableSongMeta(recoveredMeta)) {
+            result = peyService.recoverPaidOrder({
+              id: codiQrId,
+              type: 'qr',
+              transactionId: payload.transactionId || codiQrId,
+              amount: payload.amount,
+              metadata: recoveredMeta
+            });
+          }
+        }
+
+        if (result) {
+          enqueueOrderIfNeeded(result.order, payload.amount);
+        }
       }
-    } else if (eventType === 'codi.pn.payment_received' && payload?.transactionId) {
-      const result = peyService.markOrderPaid(payload.transactionId, payload.transactionId);
+    } else if (eventType === 'codi.pn.payment_received' && (payload?.transactionId || payload?.id)) {
+      const pnId = payload.transactionId || payload.id;
+      let result = peyService.markOrderPaid(pnId, payload.transactionId || pnId);
+      if (!result && payload.id && payload.id !== pnId) {
+        result = peyService.markOrderPaid(payload.id, payload.transactionId || payload.id);
+      }
+
+      if (!result) {
+        const recoveredMeta = extractWebhookMetadata(payload);
+        if (hasRecoverableSongMeta(recoveredMeta)) {
+          result = peyService.recoverPaidOrder({
+            id: pnId,
+            type: 'pn',
+            transactionId: payload.transactionId || pnId,
+            amount: payload.amount,
+            metadata: recoveredMeta
+          });
+        }
+      }
 
       if (result) {
         enqueueOrderIfNeeded(result.order, payload.amount);
@@ -71,7 +155,7 @@ app.post('/api/webhooks/pey', express.raw({ type: 'application/json' }), (req, r
   }
 });
 
-app.use(express.json());
+app.use(express.json({ limit: '64kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Rutas de vistas principales
@@ -92,7 +176,7 @@ app.get('/api/state', (req, res) => {
 });
 
 app.get('/api/catalog', (req, res) => {
-  const q = req.query.q || '';
+  const q = sanitizeText(req.query.q, 220);
   res.json({
     songs: rokoQueue.getCatalog(q),
     pricing: PRICING
@@ -102,7 +186,7 @@ app.get('/api/catalog', (req, res) => {
 // Buscador real en YouTube
 app.get('/api/youtube/search', async (req, res) => {
   try {
-    const q = String(req.query.q || '').trim();
+    const q = sanitizeText(req.query.q, 220);
     if (!q) return res.json({ songs: [] });
     const songs = await searchYouTube(q);
     res.json({ songs });
@@ -115,9 +199,35 @@ app.get('/api/youtube/search', async (req, res) => {
 // QR dinámico para que /screen muestre el enlace hacia la vista móvil /
 app.get('/api/room-qr', async (req, res) => {
   try {
-    const protocol = req.headers['x-forwarded-proto'] || req.protocol;
-    const host = req.headers['x-forwarded-host'] || req.get('host');
-    const targetUrl = req.query.url || `${protocol}://${host}/`;
+    let targetUrl;
+    const rawQueryUrl = req.query.url;
+    if (rawQueryUrl !== undefined && String(rawQueryUrl).trim() !== '') {
+      const candidate = String(rawQueryUrl).trim();
+      if (candidate.length > 500 || /[\u0000-\u001F\u007F]/.test(candidate)) {
+        return res.status(400).json({ error: 'URL inválida' });
+      }
+      try {
+        const parsed = new URL(candidate);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return res.status(400).json({ error: 'URL inválida' });
+        }
+        targetUrl = parsed.toString();
+      } catch (_) {
+        return res.status(400).json({ error: 'URL inválida' });
+      }
+    } else {
+      const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http')
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+      const protocol = rawProto === 'https' ? 'https' : 'http';
+      const host = sanitizeText(
+        String(req.headers['x-forwarded-host'] || req.get('host') || `localhost:${PORT}`).split(',')[0],
+        200
+      );
+      targetUrl = `${protocol}://${host}/`;
+    }
+
     const qrDataUrl = await QRCode.toDataURL(targetUrl, {
       width: 260,
       margin: 2,
@@ -125,19 +235,20 @@ app.get('/api/room-qr', async (req, res) => {
     });
     res.json({ url: targetUrl, qrImage: qrDataUrl });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'No se pudo generar el código QR' });
   }
 });
 
 async function resolveSongTrack({ songId, customTitle, customArtist, bodyTitle, bodyArtist, bodyYoutubeId }) {
-  const song = rokoQueue.findSong(songId);
-  const rawInput = String(song?.title || customTitle || bodyTitle || '').trim();
+  const cleanSongId = sanitizeText(songId, 128);
+  const song = rokoQueue.findSong(cleanSongId);
+  const rawInput = sanitizeText(song?.title || customTitle || bodyTitle, 220);
   if (!rawInput) return null;
 
   let title = rawInput.slice(0, 60);
-  let artist = String(song?.artist || customArtist || bodyArtist || '').slice(0, 50);
+  let artist = sanitizeText(song?.artist || customArtist || bodyArtist, 50);
   let youtubeId =
-    extractYouTubeId(bodyYoutubeId) ||
+    extractYouTubeId(sanitizeText(bodyYoutubeId, 220)) ||
     extractYouTubeId(rawInput) ||
     song?.youtubeId ||
     null;
@@ -145,8 +256,8 @@ async function resolveSongTrack({ songId, customTitle, customArtist, bodyTitle, 
   // Si pegaron un enlace directo de YouTube en customTitle, obtener su título y canal reales
   if (youtubeId && (extractYouTubeId(rawInput) || /^https?:\/\//i.test(rawInput))) {
     const meta = await fetchYouTubeMeta(youtubeId);
-    title = meta.title.slice(0, 60);
-    if (!artist || artist === 'Pedido especial') artist = meta.artist.slice(0, 50);
+    title = sanitizeText(meta.title, 60) || title;
+    if (!artist || artist === 'Pedido especial') artist = sanitizeText(meta.artist, 50);
   }
 
   // Si es enlace de Spotify/otra plataforma o texto sin youtubeId, buscar automáticamente en YouTube
@@ -158,10 +269,10 @@ async function resolveSongTrack({ songId, customTitle, customArtist, bodyTitle, 
       if (results.length > 0) {
         youtubeId = results[0].youtubeId;
         if (isExtLink) {
-          title = results[0].title.slice(0, 60);
-          artist = results[0].artist.slice(0, 50);
+          title = sanitizeText(results[0].title, 60) || title;
+          artist = sanitizeText(results[0].artist, 50);
         } else if (!artist || artist === 'Pedido especial') {
-          artist = results[0].artist.slice(0, 50);
+          artist = sanitizeText(results[0].artist, 50);
         }
       }
     } catch (err) {
@@ -170,7 +281,7 @@ async function resolveSongTrack({ songId, customTitle, customArtist, bodyTitle, 
   }
 
   return {
-    songId: song?.id || songId || (youtubeId ? `yt-${youtubeId}` : `custom-${Date.now()}`),
+    songId: song?.id || cleanSongId || (youtubeId ? `yt-${youtubeId}` : `custom-${Date.now()}`),
     title,
     artist: artist || 'YouTube',
     youtubeId: youtubeId || '',
@@ -183,7 +294,7 @@ app.post('/api/codi/qr', async (req, res) => {
   try {
     const {
       songId,
-      tier = 'normal',
+      tier,
       requestedBy = 'Anónimo',
       customTitle,
       customArtist,
@@ -191,6 +302,11 @@ app.post('/api/codi/qr', async (req, res) => {
       artist: bodyArtist,
       youtubeId: bodyYoutubeId
     } = req.body || {};
+
+    const plan = resolveTier(tier);
+    if (!plan) {
+      return res.status(400).json({ error: 'Nivel de prioridad inválido' });
+    }
 
     const track = await resolveSongTrack({
       songId,
@@ -208,7 +324,7 @@ app.post('/api/codi/qr', async (req, res) => {
       return res.status(404).json({ error: 'No encontramos esa canción en YouTube. Intenta buscarla arriba.' });
     }
 
-    const plan = PRICING[tier] || PRICING.normal;
+    const cleanRequester = sanitizeText(requestedBy, 24) || 'Anónimo';
 
     const order = await peyService.createCodiQr({
       amount: plan.amount,
@@ -219,7 +335,7 @@ app.post('/api/codi/qr', async (req, res) => {
         artist: track.artist,
         youtubeId: track.youtubeId,
         coverColor: track.coverColor,
-        requestedBy: String(requestedBy || 'Anónimo').slice(0, 24),
+        requestedBy: cleanRequester,
         priority: plan.priority,
         room: 'astralx'
       }
@@ -239,7 +355,8 @@ app.post('/api/codi/qr', async (req, res) => {
     });
   } catch (err) {
     console.error('Error creando QR CoDi:', err.message);
-    res.status(500).json({ error: err.message });
+    const status = Number.isInteger(err.statusCode) ? err.statusCode : 502;
+    res.status(status).json({ error: err.message || 'No se pudo generar el QR CoDi' });
   }
 });
 
@@ -248,7 +365,7 @@ app.post('/api/codi/pn', async (req, res) => {
   try {
     const {
       songId,
-      tier = 'normal',
+      tier,
       requestedBy = 'Anónimo',
       customTitle,
       customArtist,
@@ -257,6 +374,16 @@ app.post('/api/codi/pn', async (req, res) => {
       youtubeId: bodyYoutubeId,
       phoneNumber
     } = req.body || {};
+
+    const plan = resolveTier(tier);
+    if (!plan) {
+      return res.status(400).json({ error: 'Nivel de prioridad inválido' });
+    }
+
+    const cleanPhone = String(phoneNumber ?? '').replace(/\D/g, '');
+    if (!/^\d{10}$/.test(cleanPhone)) {
+      return res.status(400).json({ error: 'Ingresa un número celular válido de 10 dígitos' });
+    }
 
     const track = await resolveSongTrack({
       songId,
@@ -274,11 +401,11 @@ app.post('/api/codi/pn', async (req, res) => {
       return res.status(404).json({ error: 'No encontramos esa canción en YouTube. Intenta buscarla arriba.' });
     }
 
-    const plan = PRICING[tier] || PRICING.normal;
+    const cleanRequester = sanitizeText(requestedBy, 24) || 'Anónimo';
 
     const order = await peyService.createCodiPush({
       amount: plan.amount,
-      phoneNumber,
+      phoneNumber: cleanPhone,
       concept: `RokoPay: ${track.title}`.slice(0, 40),
       metadata: {
         songId: track.songId,
@@ -286,7 +413,7 @@ app.post('/api/codi/pn', async (req, res) => {
         artist: track.artist,
         youtubeId: track.youtubeId,
         coverColor: track.coverColor,
-        requestedBy: String(requestedBy || 'Anónimo').slice(0, 24),
+        requestedBy: cleanRequester,
         priority: plan.priority,
         room: 'astralx'
       }
@@ -307,14 +434,20 @@ app.post('/api/codi/pn', async (req, res) => {
     });
   } catch (err) {
     console.error('Error enviando Notificación Push CoDi:', err.message);
-    res.status(400).json({ error: err.message });
+    const status = Number.isInteger(err.statusCode) ? err.statusCode : 502;
+    res.status(status).json({ error: err.message || 'No se pudo enviar la notificación CoDi' });
   }
 });
 
 // Polling de respaldo: consulta si el QR CoDi ya fue pagado
 app.get('/api/codi/status/:id', async (req, res) => {
+  const orderId = String(req.params.id || '').trim();
+  if (!isValidOrderId(orderId)) {
+    return res.status(400).json({ error: 'ID de cobro inválido' });
+  }
+
   try {
-    const order = await peyService.checkQrStatus(req.params.id);
+    const order = await peyService.checkQrStatus(orderId);
     if (!order) {
       return res.status(404).json({ error: 'Cobro no encontrado' });
     }
@@ -330,7 +463,8 @@ app.get('/api/codi/status/:id', async (req, res) => {
       mode: order.mode
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    const status = Number.isInteger(err.statusCode) ? err.statusCode : 502;
+    res.status(status).json({ error: err.message || 'Error consultando estado del cobro' });
   }
 });
 
@@ -339,7 +473,11 @@ app.post('/api/codi/demo-pay/:id', (req, res) => {
   if (!peyService.isDemoMode) {
     return res.status(403).json({ error: 'Simulación deshabilitada en modo producción' });
   }
-  const result = peyService.markOrderPaid(req.params.id, `demo_tx_${Date.now()}`);
+  const orderId = String(req.params.id || '').trim();
+  if (!isValidOrderId(orderId)) {
+    return res.status(400).json({ error: 'ID de cobro inválido' });
+  }
+  const result = peyService.markOrderPaid(orderId, `demo_tx_${Date.now()}`);
   if (!result) {
     return res.status(404).json({ error: 'Cobro demo no encontrado' });
   }
@@ -354,12 +492,33 @@ app.post('/api/screen/next', (req, res) => {
   res.json({ ok: true, nowPlaying: next });
 });
 
-// WebSockets: sincronización en tiempo real
+// Manejo limpio de JSON inválido y payloads demasiado grandes
+app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Solicitud demasiado grande' });
+  }
+  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+    return res.status(400).json({ error: 'JSON inválido' });
+  }
+  if (err) {
+    console.error('Error HTTP no controlado:', err.message);
+    return res.status(500).json({ error: 'Error interno del servidor' });
+  }
+  return next();
+});
+
+// WebSockets: sincronización en tiempo real + heartbeat y limpieza de sockets muertos
 function broadcast(payload) {
   const msg = JSON.stringify(payload);
   for (const client of wss.clients) {
     if (client.readyState === 1) {
-      client.send(msg);
+      try {
+        client.send(msg);
+      } catch (_) {
+        try {
+          client.terminate();
+        } catch (_) {}
+      }
     }
   }
 }
@@ -373,12 +532,42 @@ rokoQueue.subscribe((state) => {
 });
 
 wss.on('connection', (ws) => {
-  ws.send(
-    JSON.stringify({
-      type: 'state',
-      data: { ...rokoQueue.getState(), pey: peyService.getModeInfo() }
-    })
-  );
+  ws.isAlive = true;
+  ws.on('pong', () => {
+    ws.isAlive = true;
+  });
+  ws.on('error', () => {});
+
+  try {
+    ws.send(
+      JSON.stringify({
+        type: 'state',
+        data: { ...rokoQueue.getState(), pey: peyService.getModeInfo() }
+      })
+    );
+  } catch (_) {}
+});
+
+const wsHeartbeat = setInterval(() => {
+  for (const client of wss.clients) {
+    if (client.isAlive === false) {
+      client.terminate();
+      continue;
+    }
+    client.isAlive = false;
+    try {
+      client.ping();
+    } catch (_) {
+      try {
+        client.terminate();
+      } catch (_) {}
+    }
+  }
+}, 30000);
+wsHeartbeat.unref();
+
+wss.on('close', () => {
+  clearInterval(wsHeartbeat);
 });
 
 server.listen(PORT, () => {

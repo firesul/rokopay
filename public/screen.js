@@ -4,6 +4,14 @@ let activeQueueId = null;
 let pendingYoutubeId = null;
 let advancingNext = false;
 let playbackWatchdog = null;
+let toastTimer = null;
+let errorSkipTimer = null;
+let autoplayCheckTimer = null;
+let reconnectTimer = null;
+let reconnectAttempt = 0;
+
+const WS_BACKOFF_MS = [1500, 3000, 5000];
+const TOAST_TYPE_CLASSES = ['toast-info', 'toast-success', 'toast-error'];
 
 const stageTitle = document.getElementById('stageTitle');
 const stageMeta = document.getElementById('stageMeta');
@@ -15,13 +23,112 @@ const statRevenue = document.getElementById('statRevenue');
 const statCount = document.getElementById('statCount');
 const screenModeBadge = document.getElementById('screenModeBadge');
 const toastEl = document.getElementById('toast');
+const nextSongBtn = document.getElementById('nextSongBtn');
+const connectionBannerEl = document.getElementById('connectionBanner');
+const playerOverlay = document.getElementById('playerOverlay');
+const unmutePlayBtn = document.getElementById('unmutePlayBtn');
+
+async function parseJsonSafe(res) {
+  try {
+    const text = await res.text();
+    if (!text) return {};
+    return JSON.parse(text);
+  } catch (_) {
+    return {};
+  }
+}
+
+function showToast(text, type = 'info') {
+  if (!toastEl || !text) return;
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+  toastEl.classList.remove(...TOAST_TYPE_CLASSES);
+  const typeClass =
+    type === 'error' ? 'toast-error' : type === 'success' ? 'toast-success' : 'toast-info';
+  toastEl.classList.add(typeClass);
+  toastEl.textContent = text;
+  toastEl.classList.add('show');
+  toastTimer = setTimeout(() => {
+    toastEl.classList.remove('show');
+    toastTimer = null;
+  }, 4000);
+}
+
+function setConnectionBannerVisible(visible) {
+  if (!connectionBannerEl) return;
+  connectionBannerEl.classList.toggle('is-visible', Boolean(visible));
+}
+
+function showPlayerOverlay() {
+  if (!playerOverlay) return;
+  playerOverlay.classList.add('is-visible');
+  playerOverlay.setAttribute('aria-hidden', 'false');
+}
+
+function hidePlayerOverlay() {
+  if (!playerOverlay) return;
+  playerOverlay.classList.remove('is-visible');
+  playerOverlay.setAttribute('aria-hidden', 'true');
+}
+
+function clearPlaybackTimers() {
+  if (errorSkipTimer) {
+    clearTimeout(errorSkipTimer);
+    errorSkipTimer = null;
+  }
+  if (autoplayCheckTimer) {
+    clearTimeout(autoplayCheckTimer);
+    autoplayCheckTimer = null;
+  }
+}
+
+function scheduleAutoplayCheck(queueId) {
+  if (autoplayCheckTimer) {
+    clearTimeout(autoplayCheckTimer);
+    autoplayCheckTimer = null;
+  }
+  if (!queueId) return;
+  autoplayCheckTimer = setTimeout(() => {
+    autoplayCheckTimer = null;
+    if (activeQueueId !== queueId || !ytPlayer) return;
+    try {
+      const state = typeof ytPlayer.getPlayerState === 'function' ? ytPlayer.getPlayerState() : -1;
+      if (state === -1 || state === 5 || state === 2) {
+        showPlayerOverlay();
+      }
+    } catch (_) {}
+  }, 2500);
+}
+
+function setNextBtnLoading(isLoading) {
+  if (!nextSongBtn) return;
+  nextSongBtn.disabled = Boolean(isLoading);
+  nextSongBtn.classList.toggle('is-loading', Boolean(isLoading));
+  if (isLoading) {
+    nextSongBtn.setAttribute('aria-busy', 'true');
+  } else {
+    nextSongBtn.removeAttribute('aria-busy');
+  }
+}
 
 async function advanceToNextSong() {
   if (advancingNext) return;
   advancingNext = true;
+  clearPlaybackTimers();
+  hidePlayerOverlay();
+  setNextBtnLoading(true);
   try {
-    await fetch('/api/screen/next', { method: 'POST' });
+    const res = await fetch('/api/screen/next', { method: 'POST' });
+    if (!res.ok) {
+      const data = await parseJsonSafe(res);
+      showToast(data.error || 'No se pudo avanzar a la siguiente canción', 'error');
+    }
+  } catch (_) {
+    showToast('Error de conexión al avanzar canción', 'error');
   } finally {
+    setNextBtnLoading(false);
     setTimeout(() => {
       advancingNext = false;
     }, 800);
@@ -49,7 +156,22 @@ function startPlaybackWatchdog() {
   }, 1500);
 }
 
+function handlePlaybackError() {
+  const failedQueueId = activeQueueId;
+  clearPlaybackTimers();
+  hidePlayerOverlay();
+  showToast('Video no disponible. Saltando...', 'error');
+  errorSkipTimer = setTimeout(() => {
+    errorSkipTimer = null;
+    if (activeQueueId === failedQueueId && failedQueueId !== null) {
+      advanceToNextSong();
+    }
+  }, 2000);
+}
+
 function mountYouTubePlayer(youtubeId) {
+  const targetQueueId = activeQueueId;
+  hidePlayerOverlay();
   ytPlayerContainer.innerHTML = '<div id="ytPlayerFrame"></div>';
   ytPlayer = new YT.Player('ytPlayerFrame', {
     width: '100%',
@@ -64,20 +186,32 @@ function mountYouTubePlayer(youtubeId) {
     },
     events: {
       onReady: (e) => {
-        e.target.playVideo();
+        try {
+          e.target.playVideo();
+        } catch (_) {}
         startPlaybackWatchdog();
+        scheduleAutoplayCheck(activeQueueId || targetQueueId);
       },
       onStateChange: (e) => {
-        if (e.data === YT.PlayerState.ENDED) {
+        if (e.data === YT.PlayerState.PLAYING) {
+          if (autoplayCheckTimer) {
+            clearTimeout(autoplayCheckTimer);
+            autoplayCheckTimer = null;
+          }
+          hidePlayerOverlay();
+        } else if (e.data === YT.PlayerState.ENDED) {
+          clearPlaybackTimers();
+          hidePlayerOverlay();
           advanceToNextSong();
         }
       },
       onError: () => {
-        setTimeout(advanceToNextSong, 2000);
+        handlePlaybackError();
       }
     }
   });
   startPlaybackWatchdog();
+  scheduleAutoplayCheck(targetQueueId);
 }
 
 function onYtApiReady() {
@@ -91,13 +225,21 @@ function onYtApiReady() {
 
 window.onYouTubeIframeAPIReady = onYtApiReady;
 
-// Respaldo por si iframe_api cargó antes de que screen.js registrara onYouTubeIframeAPIReady
-const ytInitCheck = setInterval(() => {
-  if (window.YT && window.YT.Player) {
-    clearInterval(ytInitCheck);
-    if (!ytReady) onYtApiReady();
-  }
-}, 300);
+// Respaldo acotado (máx 40 intentos / 12s) por si iframe_api cargó antes de screen.js
+if (!ytReady) {
+  let ytInitTicks = 0;
+  const ytInitCheck = setInterval(() => {
+    ytInitTicks += 1;
+    if (window.YT && window.YT.Player) {
+      clearInterval(ytInitCheck);
+      if (!ytReady) onYtApiReady();
+      return;
+    }
+    if (ytInitTicks >= 40) {
+      clearInterval(ytInitCheck);
+    }
+  }, 300);
+}
 
 // Respaldo directo de postMessage de YouTube por si onStateChange no se dispara
 window.addEventListener('message', (event) => {
@@ -109,31 +251,67 @@ window.addEventListener('message', (event) => {
       (data?.event === 'infoDelivery' && data?.info?.playerState === 0)
     ) {
       advanceToNextSong();
+    } else if (
+      (data?.event === 'onStateChange' && data?.info === 1) ||
+      (data?.event === 'infoDelivery' && data?.info?.playerState === 1)
+    ) {
+      if (autoplayCheckTimer) {
+        clearTimeout(autoplayCheckTimer);
+        autoplayCheckTimer = null;
+      }
+      hidePlayerOverlay();
     }
   } catch (_) {}
 });
 
-async function loadRoomQr() {
-  const res = await fetch('/api/room-qr');
-  const data = await res.json();
-  document.getElementById('roomQrImg').src = data.qrImage;
-  document.getElementById('roomUrlText').textContent = data.url;
+if (unmutePlayBtn) {
+  unmutePlayBtn.addEventListener('click', () => {
+    if (ytPlayer) {
+      try {
+        if (typeof ytPlayer.unMute === 'function') ytPlayer.unMute();
+      } catch (_) {}
+      try {
+        if (typeof ytPlayer.playVideo === 'function') ytPlayer.playVideo();
+      } catch (_) {}
+    }
+    hidePlayerOverlay();
+  });
 }
 
-document.getElementById('nextSongBtn').addEventListener('click', advanceToNextSong);
+async function loadRoomQr() {
+  try {
+    const res = await fetch('/api/room-qr');
+    if (!res.ok) return;
+    const data = await parseJsonSafe(res);
+    const roomQrImg = document.getElementById('roomQrImg');
+    const roomUrlText = document.getElementById('roomUrlText');
+    if (roomQrImg && data.qrImage) roomQrImg.src = data.qrImage;
+    if (roomUrlText && data.url) roomUrlText.textContent = data.url;
+  } catch (_) {
+    showToast('No se pudo cargar el QR de la sala', 'error');
+  }
+}
 
-function showToast(text) {
-  toastEl.textContent = text;
-  toastEl.classList.add('show');
-  setTimeout(() => toastEl.classList.remove('show'), 4000);
+if (nextSongBtn) {
+  nextSongBtn.addEventListener('click', advanceToNextSong);
 }
 
 function playYouTube(youtubeId) {
+  clearPlaybackTimers();
+  hidePlayerOverlay();
+
+  if (!youtubeId) {
+    handlePlaybackError();
+    return;
+  }
+
   idleStage.style.display = 'none';
   ytPlayerContainer.style.display = 'block';
 
   if (ytPlayer && typeof ytPlayer.loadVideoById === 'function') {
     ytPlayer.loadVideoById(youtubeId);
+    startPlaybackWatchdog();
+    scheduleAutoplayCheck(activeQueueId);
     return;
   }
 
@@ -151,7 +329,9 @@ function playYouTube(youtubeId) {
 }
 
 function renderScreenState(state) {
-  if (state.pey) {
+  const queue = Array.isArray(state.queue) ? state.queue : [];
+
+  if (state.pey && screenModeBadge) {
     const isDemo = state.pey.mode === 'demo';
     screenModeBadge.textContent = isDemo ? 'Modo Demo' : 'CoDi En Vivo';
     screenModeBadge.className = `badge ${isDemo ? 'badge-demo' : 'badge-live'}`;
@@ -159,7 +339,7 @@ function renderScreenState(state) {
 
   statRevenue.textContent = `$${Number(state.stats?.totalRevenue || 0).toFixed(2)} MXN`;
   statCount.textContent = String(state.stats?.totalSongsPaid || 0);
-  queueCountBadge.textContent = `${state.queue.length} en espera`;
+  queueCountBadge.textContent = `${queue.length} en espera`;
 
   if (state.nowPlaying) {
     const np = state.nowPlaying;
@@ -173,8 +353,12 @@ function renderScreenState(state) {
   } else {
     activeQueueId = null;
     pendingYoutubeId = null;
+    clearPlaybackTimers();
+    hidePlayerOverlay();
     if (ytPlayer && typeof ytPlayer.stopVideo === 'function') {
-      try { ytPlayer.stopVideo(); } catch (_) {}
+      try {
+        ytPlayer.stopVideo();
+      } catch (_) {}
     }
     stageTitle.textContent = 'Esperando pedido...';
     stageMeta.textContent = 'Escanea el QR para pedir la siguiente canción';
@@ -182,51 +366,81 @@ function renderScreenState(state) {
     ytPlayerContainer.style.display = 'none';
   }
 
-  if (!state.queue.length) {
-    queueList.innerHTML = `<div style="color:var(--muted); text-align:center; padding:24px 0;">La cola está vacía.</div>`;
+  if (!queue.length) {
+    queueList.innerHTML = `<div class="queue-empty">La cola está vacía.</div>`;
   } else {
-    queueList.innerHTML = state.queue
-      .map(
-        (item, idx) => {
-          const thumbUrl = item.youtubeId
-            ? `https://i.ytimg.com/vi/${encodeURIComponent(item.youtubeId)}/hqdefault.jpg`
-            : '/assets/rokopay-logo.png';
-          return `
+    queueList.innerHTML = queue
+      .map((item, idx) => {
+        const thumbUrl = item.youtubeId
+          ? `https://i.ytimg.com/vi/${encodeURIComponent(item.youtubeId)}/hqdefault.jpg`
+          : '/assets/rokopay-logo.png';
+        return `
       <div class="queue-item ${item.priority ? 'vip' : ''}">
-        <img class="song-thumb" src="${thumbUrl}" alt="" loading="lazy" />
-        <div style="flex:1; min-width:0;">
-          <div style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-            #${idx + 1} ${escapeHtml(item.title)}
-          </div>
-          <div style="font-size:0.8rem; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-            ${escapeHtml(item.artist)}, por <strong>${escapeHtml(item.requestedBy)}</strong>
-          </div>
+        <img class="song-thumb" src="${escapeHtml(thumbUrl)}" alt="" loading="lazy" />
+        <div class="queue-item-body">
+          <div class="queue-item-title">#${idx + 1} ${escapeHtml(item.title)}</div>
+          <div class="queue-item-meta">${escapeHtml(item.artist)}, por <strong>${escapeHtml(item.requestedBy)}</strong></div>
         </div>
-        ${item.priority ? '<span class="badge badge-vip">VIP</span>' : '<span style="font-size:0.78rem; color:var(--cyan); flex-shrink:0;">Normal</span>'}
+        ${item.priority ? '<span class="badge badge-vip">VIP</span>' : '<span class="queue-tier-normal">Normal</span>'}
       </div>`;
-        }
-      )
+      })
       .join('');
   }
 }
 
+function scheduleReconnect() {
+  if (reconnectTimer) return;
+  const delay = WS_BACKOFF_MS[Math.min(reconnectAttempt, WS_BACKOFF_MS.length - 1)];
+  reconnectAttempt += 1;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connectWS();
+  }, delay);
+}
+
 function connectWS() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const ws = new WebSocket(`${proto}//${location.host}`);
+  let ws;
+  try {
+    ws = new WebSocket(`${proto}//${location.host}`);
+  } catch (_) {
+    setConnectionBannerVisible(true);
+    scheduleReconnect();
+    return;
+  }
+
+  ws.onopen = () => {
+    reconnectAttempt = 0;
+    setConnectionBannerVisible(false);
+  };
 
   ws.onmessage = (evt) => {
-    const msg = JSON.parse(evt.data);
-    if (msg.type === 'state') {
+    let msg;
+    try {
+      msg = JSON.parse(evt.data);
+    } catch (_) {
+      return;
+    }
+    if (msg.type === 'state' && msg.data) {
       renderScreenState(msg.data);
     } else if (msg.type === 'event' && msg.event === 'payment_confirmed') {
       const s = msg.data?.song;
       if (s) {
-        showToast(`Pago CoDi recibido: "${s.title}" por ${s.requestedBy}`);
+        showToast(`Pago CoDi recibido: "${s.title}" por ${s.requestedBy}`, 'success');
       }
     }
   };
 
-  ws.onclose = () => setTimeout(connectWS, 2000);
+  ws.onerror = () => {
+    try {
+      ws.close();
+    } catch (_) {}
+  };
+
+  ws.onclose = () => {
+    setConnectionBannerVisible(true);
+    scheduleReconnect();
+  };
 }
 
 function escapeHtml(str) {

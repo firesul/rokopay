@@ -3,17 +3,36 @@ let currentOrderId = null;
 let currentPendingSong = null;
 let pollTimer = null;
 let searchTimer = null;
+let toastTimer = null;
+let reconnectTimer = null;
+let reconnectAttempt = 0;
 let isDemoMode = true;
 
+let modalSessionId = 0;
+let orderInFlight = false;
+let pushInFlight = false;
+let demoPayInFlight = false;
+let lastPaidOrderId = null;
+let currentDisplayedSongs = [];
+
 const HISTORY_KEY = 'rokopay_history_v1';
+const WS_BACKOFF_MS = [1500, 3000, 5000];
+const MODAL_STATUS_CLASSES = ['is-pending', 'is-sending', 'is-paid', 'is-error'];
+const TOAST_TYPE_CLASSES = ['toast-info', 'toast-success', 'toast-error'];
 
 const songListEl = document.getElementById('songList');
 const listSectionLabelEl = document.getElementById('listSectionLabel');
 const searchInputEl = document.getElementById('searchInput');
 const requestedByEl = document.getElementById('requestedBy');
 const modeBadgeEl = document.getElementById('modeBadge');
+const nowPlayingCardEl = document.getElementById('nowPlayingCard');
 const nowPlayingTitleEl = document.getElementById('nowPlayingTitle');
 const nowPlayingMetaEl = document.getElementById('nowPlayingMeta');
+
+const customTitleEl = document.getElementById('customTitle');
+const customArtistEl = document.getElementById('customArtist');
+const customOrderBtn = document.getElementById('customOrderBtn');
+const customOrderErrorEl = document.getElementById('customOrderError');
 
 const paymentModal = document.getElementById('paymentModal');
 const modalSongTitle = document.getElementById('modalSongTitle');
@@ -25,6 +44,95 @@ const demoPayBtn = document.getElementById('demoPayBtn');
 const closeModalBtn = document.getElementById('closeModalBtn');
 const pushPhoneInput = document.getElementById('pushPhoneInput');
 const sendPushBtn = document.getElementById('sendPushBtn');
+const pushPhoneErrorEl = document.getElementById('pushPhoneError');
+
+const appToastEl = document.getElementById('appToast');
+const connectionBannerEl = document.getElementById('connectionBanner');
+
+async function parseJsonSafe(res) {
+  try {
+    const text = await res.text();
+    if (!text) return {};
+    return JSON.parse(text);
+  } catch (_) {
+    return {};
+  }
+}
+
+function showToast(text, type = 'info') {
+  if (!appToastEl || !text) return;
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+  appToastEl.classList.remove(...TOAST_TYPE_CLASSES);
+  const typeClass =
+    type === 'error' ? 'toast-error' : type === 'success' ? 'toast-success' : 'toast-info';
+  appToastEl.classList.add(typeClass);
+  appToastEl.textContent = text;
+  appToastEl.classList.add('show');
+  toastTimer = setTimeout(() => {
+    appToastEl.classList.remove('show');
+    toastTimer = null;
+  }, 4000);
+}
+
+function setInlineError(errorEl, inputEl, message) {
+  if (errorEl) {
+    errorEl.textContent = message;
+    errorEl.classList.add('is-visible');
+  }
+  if (inputEl) {
+    inputEl.classList.add('is-invalid');
+  }
+}
+
+function clearInlineError(errorEl, inputEl) {
+  if (errorEl) {
+    errorEl.textContent = '';
+    errorEl.classList.remove('is-visible');
+  }
+  if (inputEl) {
+    inputEl.classList.remove('is-invalid');
+  }
+}
+
+function setModalStatus(text, stateClass = 'is-pending') {
+  if (!modalStatus) return;
+  modalStatus.textContent = text;
+  modalStatus.classList.remove(...MODAL_STATUS_CLASSES);
+  if (stateClass) {
+    modalStatus.classList.add(stateClass);
+  }
+}
+
+function setButtonLoading(btn, isLoading, loadingText) {
+  if (!btn) return;
+  if (isLoading) {
+    if (btn.dataset.originalHtml === undefined) {
+      btn.dataset.originalHtml = btn.innerHTML;
+    }
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    btn.classList.add('is-loading');
+    if (loadingText) {
+      btn.textContent = loadingText;
+    }
+  } else {
+    btn.disabled = false;
+    btn.removeAttribute('aria-busy');
+    btn.classList.remove('is-loading');
+    if (btn.dataset.originalHtml !== undefined) {
+      btn.innerHTML = btn.dataset.originalHtml;
+      delete btn.dataset.originalHtml;
+    }
+  }
+}
+
+function setConnectionBannerVisible(visible) {
+  if (!connectionBannerEl) return;
+  connectionBannerEl.classList.toggle('is-visible', Boolean(visible));
+}
 
 // Selector de prioridad
 document.querySelectorAll('.tier-btn').forEach((btn) => {
@@ -50,7 +158,7 @@ function saveToLocalHistory(song) {
   const youtubeId = song.youtubeId || '';
   const thumbnail =
     song.thumbnail ||
-    (youtubeId ? `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg` : '');
+    (youtubeId ? `https://i.ytimg.com/vi/${encodeURIComponent(youtubeId)}/hqdefault.jpg` : '');
   const entry = {
     id: song.id || (youtubeId ? `yt-${youtubeId}` : `custom-${Date.now()}`),
     youtubeId,
@@ -91,8 +199,9 @@ function renderHistory() {
     listSectionLabelEl.textContent = 'Tu historial de pedidos';
   }
   if (!history.length) {
+    currentDisplayedSongs = [];
     songListEl.innerHTML = `
-      <div style="padding:20px 14px; text-align:center; color:var(--muted); font-size:0.9rem;">
+      <div class="list-empty">
         Busca cualquier canción en YouTube arriba para pedirla con CoDi. Tus pedidos recientes aparecerán aquí.
       </div>`;
     return;
@@ -114,24 +223,32 @@ async function searchYouTubeSongs(query) {
 
   try {
     const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}`);
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     if (searchInputEl.value.trim() !== q) return;
-    renderSongs(data.songs || []);
+    if (!res.ok) {
+      currentDisplayedSongs = [];
+      songListEl.innerHTML = `
+        <div class="list-empty">
+          ${escapeHtml(data.error || 'No se pudo buscar en YouTube en este momento. Intenta de nuevo.')}
+        </div>`;
+      return;
+    }
+    renderSongs(Array.isArray(data.songs) ? data.songs : []);
   } catch (_) {
+    if (searchInputEl.value.trim() !== q) return;
+    currentDisplayedSongs = [];
     songListEl.innerHTML = `
-      <div style="padding:18px 14px; text-align:center; color:var(--muted); font-size:0.9rem;">
+      <div class="list-empty">
         No se pudo buscar en YouTube en este momento. Intenta de nuevo.
       </div>`;
   }
 }
 
-let currentDisplayedSongs = [];
-
 function renderSongs(songs) {
   currentDisplayedSongs = songs;
   if (!songs.length) {
     songListEl.innerHTML = `
-      <div style="padding:18px 14px; text-align:center; color:var(--muted); font-size:0.9rem;">
+      <div class="list-empty">
         No encontramos canciones con esa búsqueda.
       </div>`;
     return;
@@ -141,7 +258,9 @@ function renderSongs(songs) {
     .map((s, idx) => {
       const thumbUrl =
         s.thumbnail ||
-        (s.youtubeId ? `https://i.ytimg.com/vi/${s.youtubeId}/hqdefault.jpg` : '/assets/rokopay-logo.png');
+        (s.youtubeId
+          ? `https://i.ytimg.com/vi/${encodeURIComponent(s.youtubeId)}/hqdefault.jpg`
+          : '/assets/rokopay-logo.png');
       const meta = [s.artist, s.duration].filter(Boolean).join(' · ');
       return `
       <div class="song-item">
@@ -150,7 +269,7 @@ function renderSongs(songs) {
           <div class="song-title">${escapeHtml(s.title)}</div>
           <div class="song-artist">${escapeHtml(meta)}</div>
         </div>
-        <button class="btn btn-primary" style="padding:8px 14px; font-size:0.85rem;" onclick="requestDisplayedSong(${idx})">
+        <button type="button" class="btn btn-primary song-request-btn" data-song-idx="${idx}">
           Pedir
         </button>
       </div>`;
@@ -158,137 +277,268 @@ function renderSongs(songs) {
     .join('');
 }
 
-window.requestDisplayedSong = async function (index) {
-  const song = currentDisplayedSongs[index];
-  if (!song) return;
-  await createCodiOrder({
-    songId: song.id,
-    title: song.title,
-    artist: song.artist,
-    youtubeId: song.youtubeId,
-    duration: song.duration,
-    thumbnail: song.thumbnail
+if (songListEl) {
+  songListEl.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.song-request-btn[data-song-idx]');
+    if (!btn || !songListEl.contains(btn)) return;
+    const index = Number(btn.dataset.songIdx);
+    const song = currentDisplayedSongs[index];
+    if (!song) return;
+    await createCodiOrder(
+      {
+        songId: song.id,
+        title: song.title,
+        artist: song.artist,
+        youtubeId: song.youtubeId,
+        duration: song.duration,
+        thumbnail: song.thumbnail
+      },
+      btn
+    );
   });
-};
+}
 
-document.getElementById('customOrderBtn').addEventListener('click', async () => {
-  const customTitle = document.getElementById('customTitle').value.trim();
-  const customArtist = document.getElementById('customArtist').value.trim();
-  if (!customTitle) {
-    alert('Escribe el nombre de la canción');
-    return;
-  }
-  await createCodiOrder({ customTitle, customArtist, title: customTitle, artist: customArtist || 'Pedido especial' });
-});
+if (customTitleEl) {
+  customTitleEl.addEventListener('input', () => {
+    clearInlineError(customOrderErrorEl, customTitleEl);
+  });
+  customTitleEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (customOrderBtn && !customOrderBtn.disabled) customOrderBtn.click();
+    }
+  });
+}
 
-async function createCodiOrder({ songId, customTitle, customArtist, title, artist, youtubeId, duration, thumbnail }) {
-  const requestedBy = requestedByEl.value.trim() || 'Anónimo';
-  const res = await fetch('/api/codi/qr', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      songId,
+if (customArtistEl) {
+  customArtistEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (customOrderBtn && !customOrderBtn.disabled) customOrderBtn.click();
+    }
+  });
+}
+
+if (customOrderBtn) {
+  customOrderBtn.addEventListener('click', async () => {
+    const customTitle = (customTitleEl?.value || '').trim();
+    const customArtist = (customArtistEl?.value || '').trim();
+    if (!customTitle) {
+      setInlineError(customOrderErrorEl, customTitleEl, 'Escribe el nombre o link de la canción');
+      customTitleEl?.focus();
+      return;
+    }
+    clearInlineError(customOrderErrorEl, customTitleEl);
+    await createCodiOrder(
+      {
+        customTitle,
+        customArtist,
+        title: customTitle,
+        artist: customArtist || 'Pedido especial'
+      },
+      customOrderBtn
+    );
+  });
+}
+
+async function createCodiOrder(
+  { songId, customTitle, customArtist, title, artist, youtubeId, duration, thumbnail },
+  triggerBtn
+) {
+  if (orderInFlight) return;
+  orderInFlight = true;
+  setButtonLoading(triggerBtn, true, 'Generando...');
+
+  try {
+    const requestedBy = (requestedByEl?.value || '').trim() || 'Anónimo';
+    const res = await fetch('/api/codi/qr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        songId,
+        customTitle,
+        customArtist,
+        title,
+        artist,
+        youtubeId,
+        tier: selectedTier,
+        requestedBy
+      })
+    });
+
+    const data = await parseJsonSafe(res);
+    if (!res.ok) {
+      showToast(data.error || 'No se pudo generar el cobro CoDi', 'error');
+      return;
+    }
+
+    const resolvedYtId = youtubeId || data.youtubeId || '';
+    const resolvedTitle = data.title || title || data.concept;
+    const resolvedArtist = data.artist || artist || 'YouTube';
+    const pendingSong = {
+      id: songId,
+      title: resolvedTitle,
+      artist: resolvedArtist,
+      youtubeId: resolvedYtId,
+      duration,
+      thumbnail:
+        thumbnail ||
+        (resolvedYtId ? `https://i.ytimg.com/vi/${encodeURIComponent(resolvedYtId)}/hqdefault.jpg` : ''),
       customTitle,
-      customArtist,
-      title,
-      artist,
-      youtubeId,
-      tier: selectedTier,
-      requestedBy
-    })
-  });
+      customArtist
+    };
 
-  const data = await res.json();
-  if (!res.ok) {
-    alert(data.error || 'No se pudo generar el cobro CoDi');
-    return;
+    openPaymentModal(data, pendingSong);
+  } catch (_) {
+    showToast('Error de conexión al generar el cobro CoDi', 'error');
+  } finally {
+    orderInFlight = false;
+    setButtonLoading(triggerBtn, false);
+  }
+}
+
+function openPaymentModal(orderData, pendingSong) {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
   }
 
-  currentOrderId = data.id;
-  const resolvedYtId = youtubeId || data.youtubeId || '';
-  const resolvedTitle = data.title || title || data.concept;
-  const resolvedArtist = data.artist || artist || 'YouTube';
-  currentPendingSong = {
-    id: songId,
-    title: resolvedTitle,
-    artist: resolvedArtist,
-    youtubeId: resolvedYtId,
-    duration,
-    thumbnail: thumbnail || (resolvedYtId ? `https://i.ytimg.com/vi/${resolvedYtId}/hqdefault.jpg` : ''),
-    customTitle,
-    customArtist
-  };
+  modalSessionId += 1;
+  const sessionId = modalSessionId;
 
-  modalSongTitle.textContent = resolvedTitle;
-  modalAmount.textContent = `$${Number(data.amount).toFixed(2)} MXN`;
-  modalQrImg.src = data.qrImage;
-  modalRef.textContent = `Referencia ${data.numRef} (${data.mode === 'live' ? 'CoDi Banxico' : 'Demo'})`;
-  modalStatus.textContent = 'Esperando pago CoDi...';
-  modalStatus.style.color = 'var(--cyan)';
-  demoPayBtn.style.display = data.mode === 'demo' ? 'inline-flex' : 'none';
-  demoPayBtn.disabled = false;
-  if (sendPushBtn) sendPushBtn.disabled = false;
+  currentOrderId = orderData.id;
+  currentPendingSong = pendingSong;
+  lastPaidOrderId = null;
+  pushInFlight = false;
+  demoPayInFlight = false;
+
+  modalSongTitle.textContent = pendingSong.title;
+  modalAmount.textContent = `$${Number(orderData.amount).toFixed(2)} MXN`;
+  modalQrImg.src = orderData.qrImage;
+  modalRef.textContent = `Referencia ${orderData.numRef} (${orderData.mode === 'live' ? 'CoDi Banxico' : 'Demo'})`;
+  setModalStatus('Esperando pago CoDi...', 'is-pending');
+
+  clearInlineError(pushPhoneErrorEl, pushPhoneInput);
+  setButtonLoading(sendPushBtn, false);
+  setButtonLoading(demoPayBtn, false);
+
+  if (demoPayBtn) {
+    demoPayBtn.style.display = orderData.mode === 'demo' ? 'inline-flex' : 'none';
+  }
 
   paymentModal.classList.add('open');
-  startPollingStatus(data.id);
+  paymentModal.setAttribute('aria-hidden', 'false');
+  startPollingStatus(orderData.id, sessionId);
+}
+
+function closePaymentModal() {
+  modalSessionId += 1;
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  currentOrderId = null;
+  currentPendingSong = null;
+  pushInFlight = false;
+  demoPayInFlight = false;
+
+  clearInlineError(pushPhoneErrorEl, pushPhoneInput);
+  setButtonLoading(sendPushBtn, false);
+  setButtonLoading(demoPayBtn, false);
+
+  paymentModal.classList.remove('open');
+  paymentModal.setAttribute('aria-hidden', 'true');
+}
+
+if (pushPhoneInput) {
+  pushPhoneInput.addEventListener('input', () => {
+    clearInlineError(pushPhoneErrorEl, pushPhoneInput);
+  });
+  pushPhoneInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (sendPushBtn && !sendPushBtn.disabled) sendPushBtn.click();
+    }
+  });
 }
 
 if (sendPushBtn) {
   sendPushBtn.addEventListener('click', async () => {
-    if (!currentPendingSong) return;
+    if (pushInFlight || !currentPendingSong || !currentOrderId) return;
     const phone = (pushPhoneInput?.value || '').replace(/\D/g, '');
     if (!/^\d{10}$/.test(phone)) {
-      alert('Ingresa tu número celular de 10 dígitos');
+      setInlineError(pushPhoneErrorEl, pushPhoneInput, 'Ingresa tu número celular de 10 dígitos');
+      pushPhoneInput?.focus();
       return;
     }
 
-    sendPushBtn.disabled = true;
-    modalStatus.textContent = 'Enviando notificación CoDi a tu celular...';
-    modalStatus.style.color = 'var(--gold)';
+    clearInlineError(pushPhoneErrorEl, pushPhoneInput);
+    const sessionId = modalSessionId;
+    const pendingSnapshot = { ...currentPendingSong };
+    pushInFlight = true;
+    setButtonLoading(sendPushBtn, true, 'Enviando...');
+    setModalStatus('Enviando notificación CoDi a tu celular...', 'is-sending');
 
     try {
-      const requestedBy = requestedByEl.value.trim() || 'Anónimo';
+      const requestedBy = (requestedByEl?.value || '').trim() || 'Anónimo';
       const res = await fetch('/api/codi/pn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          songId: currentPendingSong.id,
-          customTitle: currentPendingSong.customTitle,
-          customArtist: currentPendingSong.customArtist,
-          title: currentPendingSong.title,
-          artist: currentPendingSong.artist,
-          youtubeId: currentPendingSong.youtubeId,
+          songId: pendingSnapshot.id,
+          customTitle: pendingSnapshot.customTitle,
+          customArtist: pendingSnapshot.customArtist,
+          title: pendingSnapshot.title,
+          artist: pendingSnapshot.artist,
+          youtubeId: pendingSnapshot.youtubeId,
           tier: selectedTier,
           requestedBy,
           phoneNumber: phone
         })
       });
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
+      if (sessionId !== modalSessionId) return;
+
       if (!res.ok) {
-        modalStatus.textContent = data.error || 'No se pudo enviar la notificación CoDi';
-        modalStatus.style.color = 'var(--accent)';
-        sendPushBtn.disabled = false;
+        const msg = data.error || 'No se pudo enviar la notificación CoDi';
+        setModalStatus(msg, 'is-error');
+        showToast(msg, 'error');
         return;
       }
 
       currentOrderId = data.id;
       modalRef.textContent = `Notificación CoDi enviada al ${phone} (Ref. ${data.numRef})`;
-      modalStatus.textContent = 'Revisa la notificación de tu banco y autoriza el pago.';
-      modalStatus.style.color = 'var(--cyan)';
-      startPollingStatus(data.id);
+      setModalStatus('Revisa la notificación de tu banco y autoriza el pago.', 'is-pending');
+      showToast(`Notificación CoDi enviada al ${phone}`, 'info');
+      startPollingStatus(data.id, sessionId);
     } catch (_) {
-      modalStatus.textContent = 'Error de conexión al enviar notificación CoDi';
-      modalStatus.style.color = 'var(--accent)';
-      sendPushBtn.disabled = false;
+      if (sessionId !== modalSessionId) return;
+      const msg = 'Error de conexión al enviar notificación CoDi';
+      setModalStatus(msg, 'is-error');
+      showToast(msg, 'error');
+    } finally {
+      pushInFlight = false;
+      setButtonLoading(sendPushBtn, false);
+      if (sessionId === modalSessionId && lastPaidOrderId && lastPaidOrderId === currentOrderId) {
+        sendPushBtn.disabled = true;
+      }
     }
   });
 }
 
 // Polling de respaldo conservador (cada 6s, máx 20 intentos) para cuidar cuota API; WebSocket avisa al instante
-function startPollingStatus(orderId) {
-  if (pollTimer) clearInterval(pollTimer);
+function startPollingStatus(orderId, sessionId) {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
   let attempts = 0;
   pollTimer = setInterval(async () => {
+    if (sessionId !== modalSessionId || currentOrderId !== orderId) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+      return;
+    }
     attempts += 1;
     if (attempts > 20) {
       clearInterval(pollTimer);
@@ -297,97 +547,200 @@ function startPollingStatus(orderId) {
     }
     try {
       const res = await fetch(`/api/codi/status/${encodeURIComponent(orderId)}`);
+      if (sessionId !== modalSessionId || currentOrderId !== orderId) return;
       if (!res.ok) return;
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
+      if (sessionId !== modalSessionId || currentOrderId !== orderId) return;
       if (data.status === 'PAID') {
-        handleOrderPaid();
+        handleOrderPaid(orderId, sessionId);
       }
     } catch (_) {}
   }, 6000);
 }
 
-function handleOrderPaid() {
+function handleOrderPaid(paidOrderId, sessionId) {
+  if (sessionId !== undefined && sessionId !== modalSessionId) return;
+  if (paidOrderId && currentOrderId && paidOrderId !== currentOrderId) return;
+  const resolvedOrderId = paidOrderId || currentOrderId;
+  if (!resolvedOrderId || lastPaidOrderId === resolvedOrderId) return;
+  lastPaidOrderId = resolvedOrderId;
+
   if (pollTimer) {
     clearInterval(pollTimer);
     pollTimer = null;
   }
   if (currentPendingSong) {
+    const wasCustom = Boolean(currentPendingSong.customTitle);
     saveToLocalHistory(currentPendingSong);
     currentPendingSong = null;
-    if (!searchInputEl.value.trim()) {
+    if (wasCustom) {
+      if (customTitleEl) customTitleEl.value = '';
+      if (customArtistEl) customArtistEl.value = '';
+    }
+    if (searchInputEl && !searchInputEl.value.trim()) {
       renderHistory();
     }
   }
-  modalStatus.textContent = 'Pago CoDi confirmado. Tu canción ya está en la pantalla.';
-  modalStatus.style.color = '#10b981';
-  demoPayBtn.style.display = 'none';
+  setModalStatus('Pago CoDi confirmado. Tu canción ya está en la pantalla.', 'is-paid');
+  if (demoPayBtn) demoPayBtn.style.display = 'none';
+  if (sendPushBtn) sendPushBtn.disabled = true;
+  showToast('Pago CoDi confirmado. Tu canción ya está en la pantalla.', 'success');
 }
 
-demoPayBtn.addEventListener('click', async () => {
-  if (!currentOrderId) return;
-  demoPayBtn.disabled = true;
-  const res = await fetch(`/api/codi/demo-pay/${encodeURIComponent(currentOrderId)}`, {
-    method: 'POST'
+if (demoPayBtn) {
+  demoPayBtn.addEventListener('click', async () => {
+    if (demoPayInFlight || !currentOrderId) return;
+    const orderId = currentOrderId;
+    const sessionId = modalSessionId;
+    demoPayInFlight = true;
+    setButtonLoading(demoPayBtn, true, 'Confirmando...');
+
+    try {
+      const res = await fetch(`/api/codi/demo-pay/${encodeURIComponent(orderId)}`, {
+        method: 'POST'
+      });
+      const data = await parseJsonSafe(res);
+      if (sessionId !== modalSessionId || currentOrderId !== orderId) return;
+      if (res.ok) {
+        handleOrderPaid(orderId, sessionId);
+      } else {
+        const msg = data.error || 'No se pudo confirmar el pago demo';
+        setModalStatus(msg, 'is-error');
+        showToast(msg, 'error');
+      }
+    } catch (_) {
+      if (sessionId !== modalSessionId || currentOrderId !== orderId) return;
+      const msg = 'Error de conexión al confirmar el pago demo';
+      setModalStatus(msg, 'is-error');
+      showToast(msg, 'error');
+    } finally {
+      demoPayInFlight = false;
+      setButtonLoading(demoPayBtn, false);
+    }
   });
-  if (res.ok) {
-    handleOrderPaid();
-  } else {
-    demoPayBtn.disabled = false;
+}
+
+if (closeModalBtn) {
+  closeModalBtn.addEventListener('click', closePaymentModal);
+}
+
+if (paymentModal) {
+  paymentModal.addEventListener('click', (e) => {
+    if (e.target === paymentModal) {
+      closePaymentModal();
+    }
+  });
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && paymentModal && paymentModal.classList.contains('open')) {
+    closePaymentModal();
   }
 });
 
-closeModalBtn.addEventListener('click', () => {
-  paymentModal.classList.remove('open');
-  if (pollTimer) {
-    clearInterval(pollTimer);
-    pollTimer = null;
-  }
-});
+if (searchInputEl) {
+  searchInputEl.addEventListener('input', (e) => {
+    const q = e.target.value;
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+    }
+    if (!q.trim()) {
+      renderHistory();
+      return;
+    }
+    searchTimer = setTimeout(() => {
+      searchTimer = null;
+      searchYouTubeSongs(q);
+    }, 420);
+  });
 
-searchInputEl.addEventListener('input', (e) => {
-  const q = e.target.value;
-  if (searchTimer) clearTimeout(searchTimer);
-  if (!q.trim()) {
-    renderHistory();
-    return;
-  }
-  searchTimer = setTimeout(() => {
-    searchYouTubeSongs(q);
-  }, 420);
-});
+  searchInputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (searchTimer) {
+        clearTimeout(searchTimer);
+        searchTimer = null;
+      }
+      searchYouTubeSongs(searchInputEl.value);
+    }
+  });
+}
 
-// WebSocket en vivo
+// WebSocket en vivo con reconexión exponencial acotada
+function scheduleReconnect() {
+  if (reconnectTimer) return;
+  const delay = WS_BACKOFF_MS[Math.min(reconnectAttempt, WS_BACKOFF_MS.length - 1)];
+  reconnectAttempt += 1;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connectWS();
+  }, delay);
+}
+
 function connectWS() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const ws = new WebSocket(`${proto}//${location.host}`);
+  let ws;
+  try {
+    ws = new WebSocket(`${proto}//${location.host}`);
+  } catch (_) {
+    setConnectionBannerVisible(true);
+    scheduleReconnect();
+    return;
+  }
+
+  ws.onopen = () => {
+    reconnectAttempt = 0;
+    setConnectionBannerVisible(false);
+  };
 
   ws.onmessage = (evt) => {
-    const msg = JSON.parse(evt.data);
-    if (msg.type === 'state') {
+    let msg;
+    try {
+      msg = JSON.parse(evt.data);
+    } catch (_) {
+      return;
+    }
+    if (msg.type === 'state' && msg.data) {
       updateStateUI(msg.data);
     } else if (msg.type === 'event' && msg.event === 'payment_confirmed') {
       if (msg.data?.orderId && msg.data.orderId === currentOrderId) {
-        handleOrderPaid();
+        handleOrderPaid(msg.data.orderId, modalSessionId);
       }
     }
   };
 
-  ws.onclose = () => setTimeout(connectWS, 2000);
+  ws.onerror = () => {
+    try {
+      ws.close();
+    } catch (_) {}
+  };
+
+  ws.onclose = () => {
+    setConnectionBannerVisible(true);
+    scheduleReconnect();
+  };
 }
 
 function updateStateUI(state) {
-  if (state.pey) {
+  const queue = Array.isArray(state.queue) ? state.queue : [];
+
+  if (state.pey && modeBadgeEl) {
     isDemoMode = state.pey.mode === 'demo';
     modeBadgeEl.textContent = isDemoMode ? 'Modo Demo' : 'CoDi En Vivo';
     modeBadgeEl.className = `badge ${isDemoMode ? 'badge-demo' : 'badge-live'}`;
   }
 
+  if (nowPlayingCardEl) {
+    nowPlayingCardEl.classList.toggle('is-playing', Boolean(state.nowPlaying));
+  }
+
   if (state.nowPlaying) {
     nowPlayingTitleEl.textContent = `${state.nowPlaying.title}, ${state.nowPlaying.artist}`;
-    nowPlayingMetaEl.textContent = `Pedida por ${state.nowPlaying.requestedBy}. En cola: ${state.queue.length}`;
+    nowPlayingMetaEl.textContent = `Pedida por ${state.nowPlaying.requestedBy}. En cola: ${queue.length}`;
   } else {
     nowPlayingTitleEl.textContent = 'Sin música en reproducción';
-    nowPlayingMetaEl.textContent = `En cola: ${state.queue.length} canciones`;
+    nowPlayingMetaEl.textContent = `En cola: ${queue.length} canciones`;
   }
 }
 

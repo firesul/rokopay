@@ -7,52 +7,52 @@
   <link rel="icon" type="image/png" href="/assets/rokopay-logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Share+Tech+Mono&family=Silkscreen:wght@400;700&family=Zen+Dots&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Zen+Dots&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
+  <div id="connectionBanner" class="connection-banner" role="alert" aria-live="assertive">Conexión en vivo perdida. Reconectando...</div>
+  <div id="appToast" class="toast" role="status" aria-live="polite"></div>
+
   <div class="mobile-container">
-    <div class="header">
+    <header class="header">
       <div class="logo">
         <img src="/assets/rokopay-logo.png" alt="RokoPay" class="logo-mark" />
         <span>RokoPay</span>
       </div>
       <div class="header-actions">
         <span id="modeBadge" class="badge badge-demo">Cargando...</span>
-        <a href="/screen" class="btn btn-ghost btn-compact">
-          <svg class="icon icon-sm icon-screen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect class="svg-frame" x="2.5" y="4" width="19" height="13" rx="2"/><circle class="svg-dot" cx="12" cy="10.5" r="1.4" fill="currentColor" stroke="none"/><path class="svg-stand" d="M8.5 20.5h7M12 17v3.5"/></svg>
+        <a href="/screen" class="btn btn-ghost btn-compact screen-link-btn">
+          <svg class="icon icon-sm icon-screen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8.5 20.5h7M12 17v3.5"/></svg>
           <span>Pantalla</span>
         </a>
       </div>
-    </div>
+    </header>
 
-    <div class="desktop-grid">
+    <main class="desktop-grid">
       <div class="desktop-col-left">
         <!-- Sonando ahora -->
-        <div class="card now-playing-mini" id="nowPlayingCard">
+        <section class="card now-playing-mini" id="nowPlayingCard" aria-label="En reproducción">
           <div class="disc" aria-hidden="true"></div>
           <div class="now-playing-info">
-            <div class="deck-kicker">EN REPRODUCCIÓN</div>
+            <div class="deck-kicker">En reproducción</div>
             <div id="nowPlayingTitle" class="now-playing-title">Sin música en reproducción</div>
             <div id="nowPlayingMeta" class="now-playing-meta">Cola: 0 canciones</div>
           </div>
           <div class="mini-eq" aria-hidden="true">
             <span></span><span></span><span></span>
           </div>
-        </div>
+        </section>
 
         <!-- Datos del cliente y prioridad -->
-        <div class="card control-deck">
+        <section class="card control-deck" aria-label="Configurar pedido">
           <div class="input-group">
-            <div class="deck-head-row">
-              <label class="field-label" for="requestedBy">Tu nombre o mesa</label>
-              <span class="dot-grille deck-grille" aria-hidden="true"></span>
-            </div>
-            <input id="requestedBy" class="input" type="text" placeholder="Ej. Mesa 4 - Saúl" maxlength="24" />
+            <label class="field-label" for="requestedBy">Tu nombre o mesa</label>
+            <input id="requestedBy" class="input" type="text" placeholder="Ej. Mesa 4 - Saúl" maxlength="24" autocomplete="nickname" />
           </div>
 
           <div class="field-label">Prioridad en la cola</div>
-          <div class="tier-selector">
+          <div class="tier-selector" role="group" aria-label="Prioridad en la cola">
             <button type="button" class="tier-btn active" data-tier="normal" id="tierNormal">
               <div class="tier-head">
                 <span class="tier-name">Normal</span>
@@ -64,7 +64,7 @@
             <button type="button" class="tier-btn vip" data-tier="priority" id="tierPriority">
               <div class="tier-head">
                 <span class="tier-name">Prioridad VIP</span>
-                <svg class="icon icon-sm icon-vip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="svg-bolt" d="M13 2.5L4.5 13.5H12L11 21.5L19.5 10.5H12L13 2.5Z"/></svg>
+                <svg class="icon icon-sm icon-vip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2.5L4.5 13.5H12L11 21.5L19.5 10.5H12L13 2.5Z"/></svg>
               </div>
               <div class="tier-price">$0.05 MXN</div>
               <div class="tier-desc">Salta al frente</div>
@@ -72,16 +72,16 @@
           </div>
 
           <div class="search-wrap">
-            <svg class="icon icon-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="svg-lens" cx="10.5" cy="10.5" r="6.5"/><circle class="svg-dot" cx="10.5" cy="10.5" r="1.25" fill="currentColor" stroke="none"/><path class="svg-handle" d="M15.5 15.5L20.5 20.5"/></svg>
+            <svg class="icon icon-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/></svg>
             <input id="searchInput" class="input search-input" type="search" aria-label="Buscar canción o pegar link" placeholder="Buscar canción o link (YouTube, Spotify...)" />
           </div>
-        </div>
+        </section>
 
         <!-- Pedido personalizado -->
         <details class="card custom-order-details">
           <summary class="custom-order-summary">
             <span class="custom-order-title">
-              <svg class="icon icon-sm icon-custom" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="svg-disc" cx="10.5" cy="12" r="7"/><circle class="svg-hub" cx="10.5" cy="12" r="2"/><path class="svg-plus" d="M19 6v5M16.5 8.5h5"/></svg>
+              <svg class="icon icon-sm icon-custom" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="12" r="7"/><circle cx="10.5" cy="12" r="2"/><path d="M19 6v5M16.5 8.5h5"/></svg>
               <span>Pedir otra canción</span>
             </span>
             <span class="custom-order-hint">Personalizada</span>
@@ -89,6 +89,7 @@
           <div class="custom-order-body">
             <input id="customTitle" class="input" type="text" placeholder="Nombre o link de la canción (YouTube, Spotify...)" maxlength="220" />
             <input id="customArtist" class="input" type="text" placeholder="Artista (opcional)" maxlength="50" />
+            <div id="customOrderError" class="inline-error" role="alert" aria-live="polite"></div>
             <button id="customOrderBtn" class="btn btn-cyan" type="button">Pedir canción personalizada con CoDi</button>
           </div>
         </details>
@@ -96,7 +97,7 @@
 
       <div class="desktop-col-right">
         <div class="list-header">
-          <svg class="icon icon-sm icon-queue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="svg-bar svg-bar-1" d="M4 6.5h12"/><path class="svg-bar svg-bar-2" d="M4 11.5h12"/><path class="svg-bar svg-bar-3" d="M4 16.5h7.5"/><path class="svg-play" d="M16 14.5l4.5 2.5-4.5 2.5v-5Z"/></svg>
+          <svg class="icon icon-sm icon-queue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5h12M4 11.5h12M4 16.5h7.5"/><path d="M16 14.5l4.5 2.5-4.5 2.5v-5Z"/></svg>
           <span id="listSectionLabel" class="list-section-label">Tu historial de pedidos</span>
         </div>
 
@@ -136,16 +137,15 @@
           </div>
         </div>
       </div>
-    </div>
+    </main>
   </div>
 
   <!-- Modal Pago CoDi -->
-  <div class="modal-backdrop" id="paymentModal">
+  <div class="modal-backdrop" id="paymentModal" role="dialog" aria-modal="true" aria-labelledby="modalSongTitle" aria-hidden="true">
     <div class="modal">
-      <div class="modal-dot-bar" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
       <div class="modal-kicker">
-        <svg class="icon icon-sm icon-qr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect class="svg-bracket svg-bracket-tl" x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect class="svg-bracket svg-bracket-tr" x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect class="svg-bracket svg-bracket-bl" x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path class="svg-matrix" d="M14 14h2.5v2.5M19.5 14v1.5M14 19.5h2M18.5 18.5h2v2h-2z"/></svg>
-        <span>COBRO CODI · BANXICO</span>
+        <svg class="icon icon-sm icon-qr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5M19.5 14v1.5M14 19.5h2M18.5 18.5h2v2h-2z"/></svg>
+        <span>Cobro CoDi · Banxico</span>
       </div>
 
       <div class="modal-ticket">
@@ -158,21 +158,22 @@
       </div>
 
       <div id="modalRef" class="modal-ref"></div>
-      <div id="modalStatus" class="modal-status">
+      <div id="modalStatus" class="modal-status is-pending">
         Escanea el QR con tu app bancaria para pagar con CoDi.
       </div>
 
-      <div class="modal-divider"><span>O PAGA EN ESTE CELULAR</span></div>
+      <div class="modal-divider"><span>O paga en este celular</span></div>
 
       <div class="push-section">
         <label class="push-label" for="pushPhoneInput">Recibe el cobro por notificación CoDi:</label>
         <div class="push-row">
-          <input id="pushPhoneInput" class="input" type="tel" inputmode="numeric" maxlength="10" placeholder="Celular 10 dígitos" />
+          <input id="pushPhoneInput" class="input" type="tel" inputmode="numeric" maxlength="10" placeholder="Celular 10 dígitos" autocomplete="tel-national" />
           <button id="sendPushBtn" class="btn btn-cyan push-btn" type="button">
-            <svg class="icon icon-sm icon-push" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect class="svg-phone" x="6" y="2.5" width="12" height="19" rx="2.5"/><path class="svg-home" d="M10.5 18h3"/><path class="svg-arrow" d="M12 12.5V7.5M9.5 10L12 7.5L14.5 10"/></svg>
+            <svg class="icon icon-sm icon-push" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18h3"/><path d="M12 12.5V7.5M9.5 10L12 7.5L14.5 10"/></svg>
             <span>Enviar CoDi</span>
           </button>
         </div>
+        <div id="pushPhoneError" class="inline-error" role="alert" aria-live="polite"></div>
       </div>
 
       <div class="modal-actions">

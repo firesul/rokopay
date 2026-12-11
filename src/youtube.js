@@ -3,6 +3,70 @@
 
 const searchCache = new Map();
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 200;
+const YT_SEARCH_TIMEOUT_MS = 8000;
+const META_FETCH_TIMEOUT_MS = 6000;
+const MAX_EXTERNAL_HTML_BYTES = 512 * 1024;
+
+function setSearchCache(key, results) {
+  const now = Date.now();
+  for (const [k, entry] of searchCache) {
+    if (now - entry.ts >= CACHE_TTL_MS) {
+      searchCache.delete(k);
+    }
+  }
+  if (searchCache.has(key)) {
+    searchCache.delete(key);
+  }
+  while (searchCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = searchCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    searchCache.delete(oldestKey);
+  }
+  searchCache.set(key, { ts: now, results });
+}
+
+async function parseJsonSafe(res) {
+  const text = await res.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch (_) {
+    return null;
+  }
+}
+
+async function readTextWithLimit(res, maxBytes) {
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const text = await res.text();
+    return text.slice(0, maxBytes);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let received = 0;
+  let output = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const remaining = maxBytes - received;
+      if (remaining <= 0) break;
+      if (value.byteLength > remaining) {
+        output += decoder.decode(value.subarray(0, remaining), { stream: false });
+        received = maxBytes;
+        break;
+      }
+      output += decoder.decode(value, { stream: true });
+      received += value.byteLength;
+    }
+    if (received < maxBytes) {
+      output += decoder.decode();
+    }
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+  return output;
+}
 
 const ALLOWED_MUSIC_HOSTS = [
   'open.spotify.com',
@@ -61,13 +125,17 @@ async function fetchYouTubeMeta(videoId) {
     const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(
       `https://www.youtube.com/watch?v=${videoId}`
     )}&format=json`;
-    const res = await fetch(oembedUrl);
+    const res = await fetch(oembedUrl, {
+      signal: AbortSignal.timeout(META_FETCH_TIMEOUT_MS)
+    });
     if (res.ok) {
-      const data = await res.json();
-      return {
-        title: String(data.title || '').trim() || `Video de YouTube (${videoId})`,
-        artist: String(data.author_name || '').trim() || 'YouTube'
-      };
+      const data = await parseJsonSafe(res);
+      if (data && typeof data === 'object') {
+        return {
+          title: String(data.title || '').replace(/[\u0000-\u001F\u007F]/g, '').trim() || `Video de YouTube (${videoId})`,
+          artist: String(data.author_name || '').replace(/[\u0000-\u001F\u007F]/g, '').trim() || 'YouTube'
+        };
+      }
     }
   } catch (_) {}
   return {
@@ -97,13 +165,15 @@ async function resolveExternalMusicQuery(urlObj) {
   try {
     const res = await fetch(href, {
       redirect: 'follow',
+      signal: AbortSignal.timeout(META_FETCH_TIMEOUT_MS),
       headers: {
         'User-Agent': 'Mozilla/5.0',
         'Accept-Language': 'es-MX,es;q=0.9,en;q=0.8'
       }
     });
-    if (res.ok) {
-      const html = await res.text();
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (res.ok && (contentType.includes('text/html') || contentType.includes('application/xhtml'))) {
+      const html = await readTextWithLimit(res, MAX_EXTERNAL_HTML_BYTES);
       const ogTitle = extractMetaTag(html, 'og:title');
       const ogDesc = extractMetaTag(html, 'og:description');
       const htmlTitle = decodeHtmlEntities(html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] || '').trim();
@@ -143,10 +213,14 @@ async function resolveExternalMusicQuery(urlObj) {
   // Respaldo oEmbed oficial de Spotify si la página HTML no trajo og:title
   if (!title && host.includes('spotify')) {
     try {
-      const res = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(href)}`);
+      const res = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(href)}`, {
+        signal: AbortSignal.timeout(META_FETCH_TIMEOUT_MS)
+      });
       if (res.ok) {
-        const data = await res.json();
-        title = String(data.title || '').trim();
+        const data = await parseJsonSafe(res);
+        if (data && typeof data === 'object') {
+          title = String(data.title || '').replace(/[\u0000-\u001F\u007F]/g, '').trim();
+        }
       }
     } catch (_) {}
   }
@@ -162,7 +236,11 @@ function extractInitialData(html) {
     const start = idx + marker.length;
     const end = html.indexOf(';</script>', start);
     if (end !== -1) {
-      return JSON.parse(html.slice(start, end));
+      try {
+        return JSON.parse(html.slice(start, end));
+      } catch (_) {
+        continue;
+      }
     }
   }
   return null;
@@ -273,8 +351,11 @@ function scoreMusicResult(item, queryLower, originalIndex) {
   return score;
 }
 
-async function searchYouTube(query) {
-  const q = String(query || '').trim();
+async function searchYouTube(query, depth = 0) {
+  const q = String(query || '')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, 220);
   if (!q) return [];
 
   // 1. Enlace directo de YouTube -> jalar título y canal reales vía oEmbed
@@ -296,20 +377,25 @@ async function searchYouTube(query) {
   // 2. Enlace de Spotify / Apple Music / SoundCloud / Deezer / Tidal -> extraer título/artista y buscar en YouTube
   const externalUrl = parseExternalMusicUrl(q);
   if (externalUrl) {
+    if (depth >= 1) return [];
     const resolved = await resolveExternalMusicQuery(externalUrl);
     const searchStr = [resolved.title, resolved.artist].filter(Boolean).join(' ').trim();
     if (!searchStr) return [];
-    return searchYouTube(searchStr);
+    return searchYouTube(searchStr, depth + 1);
   }
 
   const cacheKey = q.toLowerCase();
   const cached = searchCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
-    return cached.results;
+  if (cached) {
+    if (Date.now() - cached.ts < CACHE_TTL_MS) {
+      return cached.results;
+    }
+    searchCache.delete(cacheKey);
   }
 
   const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(YT_SEARCH_TIMEOUT_MS),
     headers: {
       'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
@@ -332,7 +418,7 @@ async function searchYouTube(query) {
     .map((entry) => entry.item)
     .slice(0, 12);
 
-  searchCache.set(cacheKey, { ts: Date.now(), results: ranked });
+  setSearchCache(cacheKey, ranked);
   return ranked;
 }
 
