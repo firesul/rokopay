@@ -187,18 +187,24 @@ function renderScreenState(state) {
   } else {
     queueList.innerHTML = state.queue
       .map(
-        (item, idx) => `
+        (item, idx) => {
+          const thumbUrl = item.youtubeId
+            ? `https://i.ytimg.com/vi/${encodeURIComponent(item.youtubeId)}/hqdefault.jpg`
+            : '/assets/rokopay-logo.png';
+          return `
       <div class="queue-item ${item.priority ? 'vip' : ''}">
-        <div style="min-width:0;">
+        <img class="song-thumb" src="${thumbUrl}" alt="" loading="lazy" />
+        <div style="flex:1; min-width:0;">
           <div style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
             #${idx + 1} ${escapeHtml(item.title)}
           </div>
-          <div style="font-size:0.8rem; color:var(--muted);">
+          <div style="font-size:0.8rem; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
             ${escapeHtml(item.artist)}, por <strong>${escapeHtml(item.requestedBy)}</strong>
           </div>
         </div>
-        ${item.priority ? '<span class="badge badge-vip">VIP</span>' : '<span style="font-size:0.78rem; color:var(--cyan);">Normal</span>'}
-      </div>`
+        ${item.priority ? '<span class="badge badge-vip">VIP</span>' : '<span style="font-size:0.78rem; color:var(--cyan); flex-shrink:0;">Normal</span>'}
+      </div>`;
+        }
       )
       .join('');
   }
