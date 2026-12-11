@@ -74,6 +74,7 @@ function renderSkeletonList() {
     .map(
       () => `
       <div class="skeleton-row" aria-hidden="true">
+        <div class="skeleton skeleton-thumb"></div>
         <div class="skeleton-lines">
           <div class="skeleton skeleton-line" style="width: 66%;"></div>
           <div class="skeleton skeleton-line sm" style="width: 40%;"></div>

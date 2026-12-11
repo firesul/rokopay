@@ -26,8 +26,8 @@
             <span id="screenModeBadge" class="badge badge-demo">Conectando...</span>
           </div>
           <div style="display:flex; gap:10px; align-items:center;">
-            <button id="nextSongBtn" class="btn btn-ghost" type="button">Siguiente</button>
-            <a href="/" class="btn btn-cyan" style="padding:10px 14px; font-size:0.85rem;">Vista Móvil</a>
+            <button id="nextSongBtn" class="btn btn-ghost tv-control-btn" type="button">Siguiente</button>
+            <a href="/" class="btn btn-ghost tv-control-btn" style="padding:10px 14px; font-size:0.85rem;">Vista Móvil</a>
           </div>
         </div>
 
@@ -63,13 +63,15 @@
 
     <!-- Barra lateral: QR del local + Cola en vivo -->
     <div class="sidebar-col">
-      <div class="card" style="text-align:center; margin:0;">
-        <div style="font-size:0.92rem; font-weight:600;">Pide tu canción</div>
-        <div class="qr-box" style="margin:10px auto;">
-          <img id="roomQrImg" src="" alt="QR RokoPay" style="width:166px; height:166px;" />
+      <div class="card room-qr-card">
+        <div class="qr-box room-qr-box">
+          <img id="roomQrImg" src="" alt="QR RokoPay" />
         </div>
-        <div class="qr-micro-copy">Escanea y paga con CoDi</div>
-        <div id="roomUrlText" style="font-size:0.74rem; color:var(--muted); word-break:break-all; margin-top:4px;"></div>
+        <div class="room-qr-meta">
+          <div style="font-size:1rem; font-weight:700;">Pide tu canción</div>
+          <div class="qr-micro-copy" style="margin-top:4px;">Escanea y paga con CoDi</div>
+          <div id="roomUrlText" style="font-size:0.72rem; color:var(--muted); word-break:break-all; margin-top:6px;"></div>
+        </div>
       </div>
 
       <div class="card queue-panel">
@@ -79,18 +81,21 @@
         </div>
         <div id="queueList" class="queue-list-scroll">
           <div class="skeleton-row" aria-hidden="true">
+            <div class="skeleton skeleton-thumb"></div>
             <div class="skeleton-lines">
               <div class="skeleton skeleton-line" style="width: 65%;"></div>
               <div class="skeleton skeleton-line sm" style="width: 42%;"></div>
             </div>
           </div>
           <div class="skeleton-row" aria-hidden="true">
+            <div class="skeleton skeleton-thumb"></div>
             <div class="skeleton-lines">
               <div class="skeleton skeleton-line" style="width: 52%;"></div>
               <div class="skeleton skeleton-line sm" style="width: 35%;"></div>
             </div>
           </div>
           <div class="skeleton-row" aria-hidden="true">
+            <div class="skeleton skeleton-thumb"></div>
             <div class="skeleton-lines">
               <div class="skeleton skeleton-line" style="width: 70%;"></div>
               <div class="skeleton skeleton-line sm" style="width: 45%;"></div>
