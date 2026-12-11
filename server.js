@@ -7,7 +7,7 @@ const QRCode = require('qrcode');
 
 const { RokoQueue, PRICING } = require('./src/queue');
 const { PeyService } = require('./src/pey');
-const { searchYouTube } = require('./src/youtube');
+const { searchYouTube, extractYouTubeId } = require('./src/youtube');
 
 const PORT = Number(process.env.PORT) || 3000;
 const app = express();
@@ -129,6 +129,42 @@ app.get('/api/room-qr', async (req, res) => {
   }
 });
 
+async function resolveSongTrack({ songId, customTitle, customArtist, bodyTitle, bodyArtist, bodyYoutubeId }) {
+  const song = rokoQueue.findSong(songId);
+  const resolvedTitle = song?.title || customTitle || bodyTitle;
+  if (!resolvedTitle) return null;
+
+  let title = String(resolvedTitle).slice(0, 60);
+  let artist = String(song?.artist || customArtist || bodyArtist || '').slice(0, 50);
+  let youtubeId =
+    extractYouTubeId(bodyYoutubeId) ||
+    extractYouTubeId(customTitle) ||
+    song?.youtubeId ||
+    null;
+
+  // Si es un pedido personalizado sin youtubeId, buscar automáticamente la mejor coincidencia real en YouTube
+  if (!youtubeId) {
+    try {
+      const searchTerm = [title, artist].filter(Boolean).join(' ');
+      const results = await searchYouTube(searchTerm);
+      if (results.length > 0) {
+        youtubeId = results[0].youtubeId;
+        if (!artist) artist = results[0].artist;
+      }
+    } catch (err) {
+      console.error('Error resolviendo canción personalizada en YouTube:', err.message);
+    }
+  }
+
+  return {
+    songId: song?.id || songId || (youtubeId ? `yt-${youtubeId}` : `custom-${Date.now()}`),
+    title,
+    artist: artist || 'YouTube',
+    youtubeId: youtubeId || '',
+    coverColor: song?.coverColor || '#ff5a1f'
+  };
+}
+
 // Crear cobro CoDi (QR) vía API de Pey
 app.post('/api/codi/qr', async (req, res) => {
   try {
@@ -142,27 +178,34 @@ app.post('/api/codi/qr', async (req, res) => {
       artist: bodyArtist,
       youtubeId: bodyYoutubeId
     } = req.body || {};
-    const song = rokoQueue.findSong(songId);
-    const resolvedTitle = song?.title || customTitle || bodyTitle;
 
-    if (!resolvedTitle) {
+    const track = await resolveSongTrack({
+      songId,
+      customTitle,
+      customArtist,
+      bodyTitle,
+      bodyArtist,
+      bodyYoutubeId
+    });
+
+    if (!track) {
       return res.status(400).json({ error: 'Selecciona una canción válida' });
+    }
+    if (!track.youtubeId) {
+      return res.status(404).json({ error: 'No encontramos esa canción en YouTube. Intenta buscarla arriba.' });
     }
 
     const plan = PRICING[tier] || PRICING.normal;
-    const title = String(resolvedTitle).slice(0, 60);
-    const artist = String(song?.artist || customArtist || bodyArtist || 'YouTube').slice(0, 50);
-    const youtubeId = String(bodyYoutubeId || song?.youtubeId || '5w3Q6eC0R2E').slice(0, 32);
 
     const order = await peyService.createCodiQr({
       amount: plan.amount,
-      concept: `RokoPay: ${title}`.slice(0, 40),
+      concept: `RokoPay: ${track.title}`.slice(0, 40),
       metadata: {
-        songId: song?.id || songId || `yt-${youtubeId}`,
-        title,
-        artist,
-        youtubeId,
-        coverColor: song?.coverColor || '#ff5a1f',
+        songId: track.songId,
+        title: track.title,
+        artist: track.artist,
+        youtubeId: track.youtubeId,
+        coverColor: track.coverColor,
         requestedBy: String(requestedBy || 'Anónimo').slice(0, 24),
         priority: plan.priority,
         room: 'astralx'
@@ -176,7 +219,8 @@ app.post('/api/codi/qr', async (req, res) => {
       numRef: order.numRef,
       status: order.status,
       qrImage: order.qrImage,
-      mode: order.mode
+      mode: order.mode,
+      youtubeId: track.youtubeId
     });
   } catch (err) {
     console.error('Error creando QR CoDi:', err.message);
@@ -199,27 +243,34 @@ app.post('/api/codi/pn', async (req, res) => {
       phoneNumber
     } = req.body || {};
 
-    const song = rokoQueue.findSong(songId);
-    const resolvedTitle = song?.title || customTitle || bodyTitle;
-    if (!resolvedTitle) {
+    const track = await resolveSongTrack({
+      songId,
+      customTitle,
+      customArtist,
+      bodyTitle,
+      bodyArtist,
+      bodyYoutubeId
+    });
+
+    if (!track) {
       return res.status(400).json({ error: 'Selecciona una canción válida' });
+    }
+    if (!track.youtubeId) {
+      return res.status(404).json({ error: 'No encontramos esa canción en YouTube. Intenta buscarla arriba.' });
     }
 
     const plan = PRICING[tier] || PRICING.normal;
-    const title = String(resolvedTitle).slice(0, 60);
-    const artist = String(song?.artist || customArtist || bodyArtist || 'YouTube').slice(0, 50);
-    const youtubeId = String(bodyYoutubeId || song?.youtubeId || '5w3Q6eC0R2E').slice(0, 32);
 
     const order = await peyService.createCodiPush({
       amount: plan.amount,
       phoneNumber,
-      concept: `RokoPay: ${title}`.slice(0, 40),
+      concept: `RokoPay: ${track.title}`.slice(0, 40),
       metadata: {
-        songId: song?.id || songId || `yt-${youtubeId}`,
-        title,
-        artist,
-        youtubeId,
-        coverColor: song?.coverColor || '#ff5a1f',
+        songId: track.songId,
+        title: track.title,
+        artist: track.artist,
+        youtubeId: track.youtubeId,
+        coverColor: track.coverColor,
         requestedBy: String(requestedBy || 'Anónimo').slice(0, 24),
         priority: plan.priority,
         room: 'astralx'
@@ -234,7 +285,8 @@ app.post('/api/codi/pn', async (req, res) => {
       numRef: order.numRef,
       status: order.status,
       mode: order.mode,
-      type: 'pn'
+      type: 'pn',
+      youtubeId: track.youtubeId
     });
   } catch (err) {
     console.error('Error enviando Notificación Push CoDi:', err.message);

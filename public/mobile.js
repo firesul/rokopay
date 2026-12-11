@@ -204,7 +204,17 @@ async function createCodiOrder({ songId, customTitle, customArtist, title, artis
   }
 
   currentOrderId = data.id;
-  currentPendingSong = { id: songId, title, artist, youtubeId, duration, thumbnail, customTitle, customArtist };
+  const resolvedYtId = youtubeId || data.youtubeId || '';
+  currentPendingSong = {
+    id: songId,
+    title,
+    artist,
+    youtubeId: resolvedYtId,
+    duration,
+    thumbnail: thumbnail || (resolvedYtId ? `https://i.ytimg.com/vi/${resolvedYtId}/hqdefault.jpg` : ''),
+    customTitle,
+    customArtist
+  };
 
   modalSongTitle.textContent = title || data.concept;
   modalAmount.textContent = `$${Number(data.amount).toFixed(2)} MXN`;
