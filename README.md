@@ -42,12 +42,6 @@
       <img src="docs/screenshots/screen-tv-active.png" alt="RokoPay TV Active" width="100%" />
     </td>
   </tr>
-  <tr>
-    <td colspan="2" align="center">
-      <strong>Pantalla TV Standby (Dot-Matrix · CoDi Listo)</strong><br/><br/>
-      <img src="docs/screenshots/screen-tv-standby.png" alt="RokoPay TV Standby" width="82%" />
-    </td>
-  </tr>
 </table>
 
 ### Vista Móvil & Pago Dual CoDi (QR + Push 10 Dígitos)
