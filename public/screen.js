@@ -9,6 +9,7 @@ let errorSkipTimer = null;
 let autoplayCheckTimer = null;
 let reconnectTimer = null;
 let reconnectAttempt = 0;
+let hasActiveSession = false;
 
 const WS_BACKOFF_MS = [1500, 3000, 5000];
 const TOAST_TYPE_CLASSES = ['toast-info', 'toast-success', 'toast-error'];
@@ -330,6 +331,7 @@ function playYouTube(youtubeId) {
 
 function renderScreenState(state) {
   const queue = Array.isArray(state.queue) ? state.queue : [];
+  hasActiveSession = Boolean(state.nowPlaying || queue.length > 0);
 
   if (state.pey && screenModeBadge) {
     const isDemo = state.pey.mode === 'demo';
@@ -450,7 +452,8 @@ function escapeHtml(str) {
 loadRoomQr();
 connectWS();
 
-// Mantiene despierto el servidor (Render Free) mientras /screen esté abierto
+// Mantiene despierto el servidor (Render Free) solo mientras haya canción activa o en cola
 setInterval(() => {
+  if (!hasActiveSession) return;
   fetch('/api/ping').catch(() => {});
 }, 5 * 60 * 1000);
