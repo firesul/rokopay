@@ -175,6 +175,10 @@ app.get('/api/state', (req, res) => {
   });
 });
 
+app.get('/api/ping', (req, res) => {
+  res.json({ ok: true, ts: Date.now() });
+});
+
 app.get('/api/catalog', (req, res) => {
   const q = sanitizeText(req.query.q, 220);
   res.json({

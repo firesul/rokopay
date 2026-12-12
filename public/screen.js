@@ -449,3 +449,8 @@ function escapeHtml(str) {
 
 loadRoomQr();
 connectWS();
+
+// Mantiene despierto el servidor (Render Free) mientras /screen esté abierto
+setInterval(() => {
+  fetch('/api/ping').catch(() => {});
+}, 5 * 60 * 1000);
