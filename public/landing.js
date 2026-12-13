@@ -50,27 +50,21 @@ function createMulticolorNoteTexture(glyph, mainColor, glitchColor) {
   const ctx = c.getContext('2d');
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = 'bold 84px "Plus Jakarta Sans", "Segoe UI Symbol", sans-serif';
+  ctx.font = 'bold 88px "Plus Jakarta Sans", "Segoe UI Symbol", sans-serif';
 
-  // Chromatic glitch split
-  ctx.globalAlpha = 0.78;
+  // Vivid chromatic glitch offsets
+  ctx.globalAlpha = 0.85;
   ctx.fillStyle = glitchColor;
-  ctx.fillText(glyph, 57, 67);
+  ctx.fillText(glyph, 55, 68);
   ctx.fillStyle = '#00e5ff';
-  ctx.fillText(glyph, 71, 61);
+  ctx.fillText(glyph, 73, 60);
 
-  // Colored glowing musical note
+  // Full-saturation colored musical note (no white washout)
   ctx.globalAlpha = 1.0;
   ctx.shadowColor = mainColor;
-  ctx.shadowBlur = 18;
+  ctx.shadowBlur = 20;
   ctx.fillStyle = mainColor;
   ctx.fillText(glyph, 64, 64);
-
-  // Crisp bright highlight core
-  ctx.shadowBlur = 0;
-  ctx.globalAlpha = 0.45;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText(glyph, 63, 63);
 
   const tex = new THREE.CanvasTexture(c);
   tex.needsUpdate = true;
@@ -110,8 +104,7 @@ class MusicalNoteGlitchSystem {
         map: tex,
         transparent: true,
         opacity: 1,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending
+        depthWrite: false
       });
       const sprite = new THREE.Sprite(mat);
 
@@ -483,114 +476,98 @@ function initHero3D() {
 }
 
 /* =========================================================
-   2. Hazlo Tuyo — Interactive Venue & Palette Preview
+   2. Scoped Live RokoPay UI Preview (Never changes rest of landing)
    ========================================================= */
-function initConfigurator3D() {
-  const wrap = document.getElementById('config3dWrap');
-  if (!wrap) return null;
+function initScopedPreview() {
+  const sandbox = document.getElementById('previewSandbox');
+  if (!sandbox) return;
 
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(38, wrap.clientWidth / wrap.clientHeight, 0.1, 100);
-  camera.position.set(0, 0.85, 5.7);
-  camera.lookAt(0, 0.1, 0);
+  const VENUE_SAMPLES = {
+    'Bar / Antro': {
+      name: 'Bar El Pulso',
+      nowSong: 'Daft Punk — Instant Crush',
+      nowMeta: 'Pedida por Sofía · VIP',
+      q1: 'Zoé — Labios Rotos',
+      q2: 'Enjambre — Dulce Soledad',
+      mobileSong: 'Caifanes — Afuera',
+      revenue: '$285.00 MXN',
+      count: '24',
+      normal: '$5.00',
+      vip: '$15.00'
+    },
+    'Cafetería': {
+      name: 'Café Bruma',
+      nowSong: 'Mac DeMarco — Chamber of Reflection',
+      nowMeta: 'Pedida por Diego · Normal',
+      q1: 'Natalia Lafourcade — Hasta la Raíz',
+      q2: 'Siddhartha — Únicos',
+      mobileSong: 'León Larregui — Brillas',
+      revenue: '$120.00 MXN',
+      count: '16',
+      normal: '$5.00',
+      vip: '$12.00'
+    },
+    'Restaurante': {
+      name: 'Bistró Terraza',
+      nowSong: 'Gustavo Cerati — Crimen',
+      nowMeta: 'Pedida por Mesa 4 · VIP',
+      q1: 'Luis Miguel — La Incondicional',
+      q2: 'Café Tacvba — Eres',
+      mobileSong: 'Soda Stereo — Persiana Americana',
+      revenue: '$195.00 MXN',
+      count: '19',
+      normal: '$5.00',
+      vip: '$15.00'
+    },
+    'Gimnasio': {
+      name: 'Iron Club Gym',
+      nowSong: 'Kanye West — Stronger',
+      nowMeta: 'Pedida por Carlos · VIP',
+      q1: 'Linkin Park — Numb',
+      q2: 'The Weeknd — Blinding Lights',
+      mobileSong: 'Eminem — Till I Collapse',
+      revenue: '$210.00 MXN',
+      count: '21',
+      normal: '$5.00',
+      vip: '$15.00'
+    }
+  };
 
-  let renderer;
-  try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-  } catch (_) {
-    return null;
-  }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(wrap.clientWidth, wrap.clientHeight);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.2;
-  wrap.prepend(renderer.domElement);
-
-  scene.add(new THREE.AmbientLight(0xffffff, 0.8));
-  const dirLight = new THREE.DirectionalLight(0xffffff, 1.75);
-  dirLight.position.set(3, 6, 5);
-  scene.add(dirLight);
-
-  const accentLight = new THREE.PointLight(0xff5a1f, 3.6, 14);
-  accentLight.position.set(-3, 2, 3);
-  scene.add(accentLight);
-
-  const secLight = new THREE.PointLight(0x10b981, 3.0, 14);
-  secLight.position.set(3, -1.5, 2.5);
-  scene.add(secLight);
-
-  const rig = new THREE.Group();
-  scene.add(rig);
-
-  const baseGeo = new THREE.CylinderGeometry(1.85, 2.05, 0.14, 48);
-  const baseMat = new THREE.MeshStandardMaterial({ color: 0x16161d, roughness: 0.45, metalness: 0.65 });
-  const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-  baseMesh.position.y = -1.48;
-  rig.add(baseMesh);
-
-  const frameGeo = new THREE.BoxGeometry(3.6, 2.1, 0.12);
-  const frameEdges = new THREE.EdgesGeometry(frameGeo);
-  const frameMat = new THREE.LineBasicMaterial({ color: 0xff5a1f, transparent: true, opacity: 0.82 });
-  const frameLine = new THREE.LineSegments(frameEdges, frameMat);
-  frameLine.position.set(0, 0.15, -1.05);
-  rig.add(frameLine);
-
-  const modelHolder = new THREE.Group();
-  modelHolder.position.set(0, 0.15, 0.25);
-  rig.add(modelHolder);
-
-  let activeAccent = '#ff5a1f';
-  let activeSec = '#10b981';
   let selectedVenue = 'Bar / Antro';
   let selectedPreset = 'rokopay';
   let selectedPresetName = 'Hi-Fi Naranja';
-  let currentModel = null;
-  let currentPts = [];
-  let currentKey = null;
 
-  const noteGlitch = new MusicalNoteGlitchSystem(rig);
-
-  async function setVenueShape(key, withGlitch = true) {
-    if (!SHAPE_META[key] || key === currentKey) return;
-    const prevPts = currentPts;
-    currentKey = key;
-    if (withGlitch) noteGlitch.trigger(prevPts);
-
-    try {
-      const cached = await loadNormalizedGLB(key);
-      if (currentKey !== key) return;
-      const mount = () => {
-        if (currentKey !== key) return;
-        if (currentModel) modelHolder.remove(currentModel);
-        currentModel = cloneStyledModel(cached, activeAccent, activeSec, true);
-        currentModel.scale.multiplyScalar(0.86);
-        currentModel.rotation.x = SHAPE_META[key].rotX || 0.2;
-        currentPts = cached.samplePts;
-        modelHolder.add(currentModel);
-      };
-      if (withGlitch) setTimeout(mount, 140);
-      else mount();
-    } catch (_) {}
-  }
-
-  function syncSummary() {
+  function updateSummary() {
     const summaryEl = document.getElementById('configSummary');
     const launchBtn = document.getElementById('configLaunchBtn');
-    if (summaryEl) {
-      summaryEl.textContent = `Giro: ${selectedVenue} · Paleta: ${selectedPresetName}`;
-    }
+    if (summaryEl) summaryEl.textContent = `Ejemplo: ${selectedVenue} · Paleta: ${selectedPresetName}`;
     if (launchBtn) {
       launchBtn.href = `/crear?venue=${encodeURIComponent(selectedVenue)}&preset=${encodeURIComponent(selectedPreset)}`;
     }
+  }
+
+  function applyVenue(venue) {
+    const s = VENUE_SAMPLES[venue] || VENUE_SAMPLES['Bar / Antro'];
+    selectedVenue = venue;
+    const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setText('pvVenueName', s.name);
+    setText('pvNowSong', s.nowSong);
+    setText('pvNowMeta', s.nowMeta);
+    setText('pvQueue1', s.q1);
+    setText('pvQueue2', s.q2);
+    setText('pvMobileSong', s.mobileSong);
+    setText('pvRevenue', s.revenue);
+    setText('pvCount', s.count);
+    setText('pvNormalPrice', s.normal);
+    setText('pvVipPrice', s.vip);
+    updateSummary();
   }
 
   document.querySelectorAll('#configVenueGrid .config-chip').forEach((btn) => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('#configVenueGrid .config-chip').forEach((b) => b.classList.remove('is-active'));
       btn.classList.add('is-active');
-      selectedVenue = btn.dataset.venue;
-      setVenueShape(btn.dataset.shape, true);
-      syncSummary();
+      applyVenue(btn.dataset.venue);
     });
   });
 
@@ -600,71 +577,27 @@ function initConfigurator3D() {
       btn.classList.add('is-active');
       selectedPreset = btn.dataset.preset;
       selectedPresetName = btn.querySelector('span')?.textContent || selectedPreset;
-      activeAccent = btn.dataset.accent;
-      activeSec = btn.dataset.sec;
-      globalAccent = activeAccent;
-      globalSecondary = activeSec;
 
-      document.documentElement.style.setProperty('--accent', activeAccent);
-      document.documentElement.style.setProperty('--secondary', activeSec);
+      const bg = btn.dataset.bg || '#0a0a0c';
+      const surface = btn.dataset.surface || '#131316';
+      const accent = btn.dataset.accent || '#ff5a1f';
+      const sec = btn.dataset.sec || '#10b981';
+      const text = btn.dataset.text || '#f5f5f7';
+      const isLight = selectedPreset === 'papel';
 
-      accentLight.color.set(activeAccent);
-      secLight.color.set(activeSec);
-      frameMat.color.set(activeAccent);
-      recolorModel(currentModel, activeAccent, activeSec);
-      noteGlitch.trigger(currentPts);
-
-      if (heroCtrl) heroCtrl.updateColors(activeAccent, activeSec);
-      syncSummary();
+      // Strictly scoped to #previewSandbox — never touches the rest of the landing page
+      sandbox.style.setProperty('--pv-bg', bg);
+      sandbox.style.setProperty('--pv-surface', surface);
+      sandbox.style.setProperty('--pv-accent', accent);
+      sandbox.style.setProperty('--pv-sec', sec);
+      sandbox.style.setProperty('--pv-text', text);
+      sandbox.style.setProperty('--pv-muted', isLight ? 'rgba(20, 20, 24, 0.65)' : 'rgba(245, 245, 247, 0.65)');
+      sandbox.style.setProperty('--pv-border', isLight ? 'rgba(20, 20, 24, 0.14)' : 'rgba(255, 255, 255, 0.12)');
+      updateSummary();
     });
   });
 
-  // Constrained smooth angle drag
-  let dragging = false;
-  let rotY = -0.32;
-  let rotX = 0.06;
-  let lastX = 0;
-  let lastY = 0;
-
-  wrap.addEventListener('pointerdown', (e) => {
-    dragging = true;
-    lastX = e.clientX;
-    lastY = e.clientY;
-  });
-  window.addEventListener('pointerup', () => { dragging = false; });
-  window.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    rotY += (e.clientX - lastX) * 0.008;
-    rotX += (e.clientY - lastY) * 0.005;
-    rotX = Math.max(-0.45, Math.min(0.45, rotX));
-    lastX = e.clientX;
-    lastY = e.clientY;
-  });
-
-  window.addEventListener('resize', () => {
-    if (!wrap.clientWidth || !wrap.clientHeight) return;
-    camera.aspect = wrap.clientWidth / wrap.clientHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(wrap.clientWidth, wrap.clientHeight);
-  });
-
-  setVenueShape('bar', false);
-  syncSummary();
-
-  const clock = new THREE.Clock();
-  function animate() {
-    requestAnimationFrame(animate);
-    const dt = Math.min(clock.getDelta(), 0.05);
-    if (document.hidden) return;
-    if (!dragging) rotY += 0.003;
-
-    noteGlitch.update(dt, modelHolder);
-    rig.rotation.y += (rotY - rig.rotation.y) * 0.1;
-    rig.rotation.x += (rotX - rig.rotation.x) * 0.1;
-    renderer.render(scene, camera);
-  }
-  animate();
-  return { setVenueShape };
+  applyVenue(selectedVenue);
 }
 
 /* =========================================================
@@ -797,7 +730,7 @@ let heroCtrl = null;
 document.addEventListener('DOMContentLoaded', () => {
   initDotsBg();
   heroCtrl = initHero3D();
-  initConfigurator3D();
+  initScopedPreview();
   initPinnedScroll();
   loadLiveMetrics();
 });

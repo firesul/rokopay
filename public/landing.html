@@ -266,62 +266,148 @@
     </div>
   </section>
 
-  <!-- 5. HAZLO TUYO (ELIGE GIRO Y PALETA ANTES DE CREAR TU SALA) -->
+  <!-- 5. HAZLO TUYO (VISTA PREVIA EN VIVO DE LAS PANTALLAS SIN CAMBIAR TODA LA PÁGINA) -->
   <section id="hazlo-tuyo" class="lp-section">
-    <div class="lp-kicker">HAZLO TUYO</div>
-    <h2 class="lp-heading">Elige el ambiente y los colores de tu local.</h2>
+    <div class="lp-kicker">PERSONALIZA TU SALA</div>
+    <h2 class="lp-heading">Así se adapta RokoPay a los colores de tu local.</h2>
     <p class="lp-lead">
-      Prueba cómo luce tu sala antes de abrirla. Después podrás ajustar colores, fondo y precios en vivo cuando quieras.
+      Prueba cualquier paleta directamente en esta vista previa interactiva de la Pantalla TV y el celular. Dentro de tu sala, solo presiona <strong style="color:var(--accent)">E</strong> para cambiar el estilo en vivo para todos.
     </p>
 
     <div class="config-shell">
-      <div class="config-3d-stage" id="config3dWrap">
-        <div class="config-drag-hint">↻ ARRASTRA PARA VER OTRO ÁNGULO</div>
+      <!-- Scoped Live Preview of RokoPay TV + Mobile -->
+      <div class="preview-sandbox" id="previewSandbox">
+        <div class="pv-dots-bg" aria-hidden="true"></div>
+        <div class="pv-grid">
+          <!-- Mini TV Screen -->
+          <div class="pv-tv">
+            <div class="pv-topbar">
+              <div class="pv-brand">
+                <span class="pv-brand-dot"></span>
+                <span id="pvVenueName">Bar El Pulso</span>
+              </div>
+              <span class="pv-pill">● CODI EN VIVO</span>
+            </div>
+            <div class="pv-tv-body">
+              <div class="pv-player">
+                <div class="pv-eq" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span><span></span>
+                </div>
+                <div class="pv-now-label">SONANDO AHORA</div>
+                <div class="pv-now-song" id="pvNowSong">Daft Punk — Instant Crush</div>
+                <div class="pv-now-meta" id="pvNowMeta">Pedida por Sofía · VIP</div>
+              </div>
+              <div class="pv-side">
+                <div class="pv-qr-card">
+                  <div class="pv-qr-mini" aria-hidden="true"></div>
+                  <div>
+                    <div class="pv-qr-title">Pide tu canción</div>
+                    <div class="pv-qr-sub">Escanea y paga con CoDi</div>
+                  </div>
+                </div>
+                <div class="pv-queue">
+                  <div class="pv-queue-head">
+                    <span>COLA EN VIVO</span>
+                    <span class="pv-queue-cnt">2 EN ESPERA</span>
+                  </div>
+                  <div class="pv-q-row is-vip">
+                    <span class="pv-q-num">#1</span>
+                    <span class="pv-q-name" id="pvQueue1">Zoé — Labios Rotos</span>
+                    <span class="pv-q-tag">VIP</span>
+                  </div>
+                  <div class="pv-q-row">
+                    <span class="pv-q-num">#2</span>
+                    <span class="pv-q-name" id="pvQueue2">Enjambre — Dulce Soledad</span>
+                    <span class="pv-q-tag">Normal</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="pv-telemetry">
+              <div>
+                <div class="pv-tel-lbl">RECAUDADO HOY</div>
+                <div class="pv-tel-val" id="pvRevenue">$145.00 MXN</div>
+              </div>
+              <div>
+                <div class="pv-tel-lbl">CANCIONES PAGADAS</div>
+                <div class="pv-tel-val is-accent" id="pvCount">18</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Mini Mobile App -->
+          <div class="pv-phone">
+            <div class="pv-phone-head">
+              <span class="pv-brand-mini">RokoPay</span>
+              <span class="pv-pill-sm">● CoDi</span>
+            </div>
+            <div class="pv-search-mock">Buscar canción o link...</div>
+            <div class="pv-tiers">
+              <div class="pv-tier">
+                <span class="pv-tier-lbl">Normal</span>
+                <span class="pv-tier-price" id="pvNormalPrice">$5.00</span>
+              </div>
+              <div class="pv-tier is-vip">
+                <span class="pv-tier-lbl">Salto VIP</span>
+                <span class="pv-tier-price" id="pvVipPrice">$15.00</span>
+              </div>
+            </div>
+            <div class="pv-phone-song">
+              <div>
+                <div class="pv-ps-title" id="pvMobileSong">Caifanes — Afuera</div>
+                <div class="pv-ps-sub">YouTube · Oficial</div>
+              </div>
+              <span class="pv-cta-mini">Pedir</span>
+            </div>
+            <div class="pv-phone-cta">Pagar con CoDi · 0% comisión</div>
+          </div>
+        </div>
       </div>
 
+      <!-- Controls -->
       <div class="config-panel">
         <div>
-          <div class="config-label">1. Tipo de negocio</div>
+          <div class="config-label">1. Ejemplo de giro</div>
           <div class="config-venue-grid" id="configVenueGrid">
-            <button type="button" class="config-chip is-active" data-venue="Bar / Antro" data-shape="bar">Bar / Antro</button>
-            <button type="button" class="config-chip" data-venue="Cafetería" data-shape="cafe">Cafetería</button>
-            <button type="button" class="config-chip" data-venue="Restaurante" data-shape="restaurante">Restaurante</button>
-            <button type="button" class="config-chip" data-venue="Gimnasio" data-shape="gym">Gimnasio</button>
+            <button type="button" class="config-chip is-active" data-venue="Bar / Antro">Bar / Antro</button>
+            <button type="button" class="config-chip" data-venue="Cafetería">Cafetería</button>
+            <button type="button" class="config-chip" data-venue="Restaurante">Restaurante</button>
+            <button type="button" class="config-chip" data-venue="Gimnasio">Gimnasio</button>
           </div>
         </div>
 
         <div>
-          <div class="config-label">2. Paleta visual de tu sala</div>
+          <div class="config-label">2. Paleta de tu sala (solo cambia la vista previa)</div>
           <div class="config-palette-grid" id="configPaletteGrid">
-            <button type="button" class="palette-chip is-active" data-preset="rokopay" data-accent="#ff5a1f" data-sec="#10b981" data-bg="#0a0a0c">
+            <button type="button" class="palette-chip is-active" data-preset="rokopay" data-bg="#0a0a0c" data-surface="#131316" data-accent="#ff5a1f" data-sec="#10b981" data-text="#f5f5f7">
               <div class="palette-dots"><span style="background:#0a0a0c"></span><span style="background:#ff5a1f"></span><span style="background:#10b981"></span></div>
               <span>Hi-Fi Naranja</span>
             </button>
-            <button type="button" class="palette-chip" data-preset="neon-bar" data-accent="#ff2e93" data-sec="#00e5ff" data-bg="#07060f">
+            <button type="button" class="palette-chip" data-preset="neon-bar" data-bg="#07060f" data-surface="#121024" data-accent="#ff2e93" data-sec="#00e5ff" data-text="#f8f7ff">
               <div class="palette-dots"><span style="background:#07060f"></span><span style="background:#ff2e93"></span><span style="background:#00e5ff"></span></div>
               <span>Neón Bar</span>
             </button>
-            <button type="button" class="palette-chip" data-preset="cafe-hifi" data-accent="#e89142" data-sec="#52c495" data-bg="#14100d">
+            <button type="button" class="palette-chip" data-preset="cafe-hifi" data-bg="#14100d" data-surface="#1f1914" data-accent="#e89142" data-sec="#52c495" data-text="#f5ede4">
               <div class="palette-dots"><span style="background:#14100d"></span><span style="background:#e89142"></span><span style="background:#52c495"></span></div>
               <span>Café Vinilo</span>
             </button>
-            <button type="button" class="palette-chip" data-preset="gym-volt" data-accent="#b4ff29" data-sec="#00e096" data-bg="#090b08">
+            <button type="button" class="palette-chip" data-preset="gym-volt" data-bg="#090b08" data-surface="#131811" data-accent="#b4ff29" data-sec="#00e096" data-text="#f4f9ee">
               <div class="palette-dots"><span style="background:#090b08"></span><span style="background:#b4ff29"></span><span style="background:#00e096"></span></div>
               <span>Gym Pulso</span>
             </button>
-            <button type="button" class="palette-chip" data-preset="fosforo" data-accent="#22ff66" data-sec="#6effa8" data-bg="#050a06">
-              <div class="palette-dots"><span style="background:#050a06"></span><span style="background:#22ff66"></span><span style="background:#6effa8"></span></div>
-              <span>Fósforo</span>
-            </button>
-            <button type="button" class="palette-chip" data-preset="cobalto" data-accent="#4d7cff" data-sec="#ff4d6a" data-bg="#060914">
+            <button type="button" class="palette-chip" data-preset="cobalto" data-bg="#060914" data-surface="#0e1428" data-accent="#4d7cff" data-sec="#ff4d6a" data-text="#f5f7ff">
               <div class="palette-dots"><span style="background:#060914"></span><span style="background:#4d7cff"></span><span style="background:#ff4d6a"></span></div>
               <span>Cobalto</span>
+            </button>
+            <button type="button" class="palette-chip" data-preset="papel" data-bg="#f4f2ec" data-surface="#ffffff" data-accent="#ff4f14" data-sec="#059669" data-text="#141418">
+              <div class="palette-dots"><span style="background:#f4f2ec"></span><span style="background:#ff4f14"></span><span style="background:#059669"></span></div>
+              <span>Papel Claro</span>
             </button>
           </div>
         </div>
 
         <div class="config-summary" id="configSummary">
-          Giro: Bar / Antro · Paleta: Hi-Fi Naranja
+          Ejemplo: Bar / Antro · Paleta: Hi-Fi Naranja
         </div>
 
         <div style="display:flex; gap:10px; flex-wrap:wrap;">

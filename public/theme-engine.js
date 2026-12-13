@@ -33,7 +33,7 @@
       accent: '#e89142',
       secondary: '#52c495',
       text: '#f5ede4',
-      bgStyle: 'dots-static',
+      bgStyle: 'dots-reactive',
       dotDensity: 'normal'
     },
     {
@@ -93,7 +93,7 @@
       accent: '#ff4f14',
       secondary: '#059669',
       text: '#141418',
-      bgStyle: 'dots-static',
+      bgStyle: 'dots-reactive',
       dotDensity: 'normal'
     }
   ];
@@ -286,7 +286,7 @@
     loop(ts) {
       this.time = ts * 0.001;
       if (!document.hidden && this.theme.bgStyle !== 'clean') {
-        if (!this.reducedMotion && (this.theme.bgStyle === 'dots-reactive' || this.theme.bgStyle === 'pulse-grid')) {
+        if (!this.reducedMotion) {
           this.drawFrame();
         }
       }
@@ -337,7 +337,7 @@
           let accentMix = scanBoost;
           let secMix = 0;
 
-          if (style === 'dots-reactive' && this.pointer.active && !this.reducedMotion) {
+          if (style !== 'clean' && this.pointer.active && !this.reducedMotion) {
             const dx = x - px;
             const dy = y - py;
             const distSq = dx * dx + dy * dy;
