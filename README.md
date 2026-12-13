@@ -30,46 +30,32 @@ Cada negocio crea su propia sala independiente (`/s/<slug>`) en segundos: sus cl
 
 ---
 
-## Capturas de Pantalla
+## Demos en Vivo
 
-### Landing Page Interactiva 3D (`/`) & Panel del Dueño (`/admin`)
+### Landing 3D Interactiva (`/`) & Panel del Dueño (`/admin`)
 <table>
   <tr>
     <td width="50%" align="center">
       <strong>Landing Page 3D (Sculta GLB + Three.js + GSAP)</strong><br/><br/>
-      <img src="docs/screenshots/landing-hero.png" alt="RokoPay Landing Hero 3D" width="100%" />
+      <img src="docs/demos/landing-3d.gif" alt="RokoPay Landing 3D en movimiento" width="100%" />
     </td>
     <td width="50%" align="center">
-      <strong>Panel del Dueño (KPIs + Facturas Auto-Conciliadas)</strong><br/><br/>
-      <img src="docs/screenshots/admin-dashboard.png" alt="RokoPay Admin Dashboard" width="100%" />
-    </td>
-  </tr>
-</table>
-
-### Consola Cliente (`/s/:slug`) & Pantalla TV del Local (`/screen`)
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <strong>Consola Cliente (PC · 2 Columnas + Dots Reactivos)</strong><br/><br/>
-      <img src="docs/screenshots/desktop-home.png" alt="RokoPay Desktop Home" width="100%" />
-    </td>
-    <td width="50%" align="center">
-      <strong>Pantalla TV 16:9 (Reproductor + QR + Cola VIP)</strong><br/><br/>
-      <img src="docs/screenshots/screen-tv-active.png" alt="RokoPay TV Screen" width="100%" />
+      <strong>Panel Dueño (KPIs + Facturas Auto-Conciliadas + CSV)</strong><br/><br/>
+      <img src="docs/demos/admin-invoices-csv.gif" alt="RokoPay Panel Admin y CSV en vivo" width="100%" />
     </td>
   </tr>
 </table>
 
-### Vista Móvil PWA & Pago Dual CoDi (QR + Push 10 Dígitos)
+### Pantalla TV (`/screen`) & Pago Real en Celular (`/s/:slug`)
 <table>
   <tr>
-    <td width="50%" align="center">
-      <strong>Vista Móvil (Buscador + Normal / VIP)</strong><br/><br/>
-      <img src="docs/screenshots/mobile-home.png" alt="RokoPay Mobile Home" width="280" />
+    <td width="64%" align="center">
+      <strong>Pantalla TV 16:9 (Webhook CoDi en vivo + Reproducción automática)</strong><br/><br/>
+      <img src="docs/demos/screen-tv-live.gif" alt="RokoPay Pantalla TV recibiendo pago CoDi" width="100%" />
     </td>
-    <td width="50%" align="center">
-      <strong>Modal CoDi (QR Banxico + Push 10 Dígitos)</strong><br/><br/>
-      <img src="docs/screenshots/mobile-codi-modal.png" alt="RokoPay CoDi Modal" width="280" />
+    <td width="36%" align="center">
+      <strong>Flujo Móvil Real (Búsqueda + CoDi Push + Confirmación)</strong><br/><br/>
+      <img src="docs/demos/mobile-codi-flow.gif" alt="RokoPay flujo móvil real CoDi" width="240" />
     </td>
   </tr>
 </table>
