@@ -17,9 +17,9 @@ const TOAST_TYPE_CLASSES = ['toast-info', 'toast-success', 'toast-error'];
 const roomMatch = location.pathname.match(/^\/s\/([a-z0-9-]+)/i);
 const roomSlug = roomMatch ? roomMatch[1].toLowerCase() : 'astralx';
 
-const mobileLinkEl = document.querySelector('a.tv-control-btn[href="/"]');
+const mobileLinkEl = document.querySelector('a.tv-control-btn[href="/"], a.tv-control-btn[href="/s/astralx"]');
 if (mobileLinkEl) {
-  mobileLinkEl.href = roomSlug === 'astralx' ? '/' : `/s/${encodeURIComponent(roomSlug)}`;
+  mobileLinkEl.href = `/s/${encodeURIComponent(roomSlug)}`;
 }
 
 const stageTitle = document.getElementById('stageTitle');
@@ -347,6 +347,10 @@ function renderScreenState(state) {
 
   if (state.room?.name && roomSlug !== 'astralx') {
     document.title = `${state.room.name} — Pantalla RokoPay`;
+  }
+
+  if (state.theme && window.RokoTheme) {
+    window.RokoTheme.apply(state.theme);
   }
 
   if (state.pey && screenModeBadge) {

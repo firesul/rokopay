@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RokoPay — Rockola Digital en Tiempo Real con CoDi 0% Comisión</title>
+  <meta name="description" content="Convierte la pantalla de tu bar, cafetería, restaurante o gimnasio en una rockola digital en tiempo real con cobros CoDi sin comisiones." />
+  <link rel="icon" type="image/png" href="/assets/rokopay-logo.png" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#ff5a1f" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Zen+Dots&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/landing.css" />
+</head>
+<body>
+  <canvas id="landingDotsBg" aria-hidden="true"></canvas>
+
+  <!-- Navbar -->
+  <nav class="lp-nav">
+    <div class="lp-nav-inner">
+      <a href="/" class="lp-brand">
+        <img src="/assets/rokopay-logo.png" alt="RokoPay" />
+        <span>RokoPay</span>
+      </a>
+      <div class="lp-nav-links">
+        <a href="#como-funciona">Cómo funciona</a>
+        <a href="#arquitectura">6 Módulos</a>
+        <a href="#configurador">Configurador 3D</a>
+      </div>
+      <div class="lp-nav-cta">
+        <a href="/screen" class="lp-btn lp-btn-ghost">Pantalla TV</a>
+        <a href="/s/astralx" class="lp-btn lp-btn-ghost">Probar Sala</a>
+        <a href="/crear" class="lp-btn lp-btn-primary">Crear Sala</a>
+      </div>
+    </div>
+  </nav>
+
+  <!-- 1. CURSOR-RESPONSIVE HERO + 3D MORPHING SCULPTURE -->
+  <header class="lp-hero">
+    <div>
+      <div class="lp-kicker">
+        <span class="lp-kicker-dot"></span>
+        <span>CoDi 0% Comisión · WebSockets · Neon PostgreSQL</span>
+      </div>
+      <h1 class="lp-hero-title">
+        La rockola digital que <span class="accent-word">cobra con CoDi</span> y suena en vivo.
+      </h1>
+      <p class="lp-lead">
+        Tus clientes escanean el QR en tu pantalla, eligen su canción de YouTube y pagan con CoDi o notificación Push sin comisiones de tarjeta. En menos de un segundo sube a la cola del local.
+      </p>
+
+      <div class="lp-hero-actions">
+        <a href="/crear" class="lp-btn lp-btn-primary lp-btn-lg">
+          <span>Crear sala para mi negocio</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+        </a>
+        <a href="/s/astralx" class="lp-btn lp-btn-ghost lp-btn-lg">
+          <span>Probar Sala en Vivo</span>
+        </a>
+      </div>
+
+      <div class="lp-hero-sublinks">
+        <a href="/screen">Abrir Pantalla TV (/screen)</a>
+        <a href="/admin">Panel del Dueño (/admin · PIN 1234)</a>
+        <span>Atajo en sala: presiona <strong style="color:var(--accent)">E</strong> para cambiar tema</span>
+      </div>
+
+      <div class="lp-metrics-strip">
+        <div>
+          <div class="lp-metric-val">0.00%</div>
+          <div class="lp-metric-lbl">Comisión por cobro CoDi</div>
+        </div>
+        <div>
+          <div class="lp-metric-val" id="heroLiveRooms">Multi-Sala</div>
+          <div class="lp-metric-lbl">Salas activas en Neon DB</div>
+        </div>
+        <div>
+          <div class="lp-metric-val">&lt; 1 seg</div>
+          <div class="lp-metric-lbl">Webhook Pey → Pantalla TV</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hero-3d-shell">
+      <div class="hero-3d-topbar">
+        <span class="hero-3d-status">
+          <span class="lp-kicker-dot"></span>
+          <span>WEBGL DOT-MATRIX · MORPHING 3D</span>
+        </span>
+        <span>MUEVE EL CURSOR O ARRASTRA</span>
+      </div>
+
+      <div class="hero-3d-canvas-wrap" id="hero3dWrap">
+        <div class="hero-3d-caption">
+          <div class="hero-3d-caption-kicker" id="heroShapeKicker">MODO INSTRUMENTO</div>
+          <div class="hero-3d-caption-title" id="heroShapeTitle">Vinilo &amp; Tornamesa Hi-Fi</div>
+        </div>
+      </div>
+
+      <div class="morph-pills" id="heroMorphPills">
+        <button type="button" class="morph-pill is-active" data-shape="vinyl">Vinilo</button>
+        <button type="button" class="morph-pill" data-shape="bar">Bar / Antro</button>
+        <button type="button" class="morph-pill" data-shape="cafe">Cafetería</button>
+        <button type="button" class="morph-pill" data-shape="restaurante">Restaurante</button>
+        <button type="button" class="morph-pill" data-shape="gym">Gimnasio</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 2. PINNED SCROLL SEQUENCE -->
+  <section id="como-funciona" class="pinned-wrapper">
+    <div class="pinned-track" id="pinnedTrack">
+      <div class="pinned-sticky">
+        <div>
+          <div class="lp-kicker">FLUJO EN TIEMPO REAL · SCROLL INTERACTIVO</div>
+          <h2 class="lp-heading">De un QR en la mesa a sonar en todo el local.</h2>
+          <p class="lp-lead">
+            Haz scroll (o selecciona un paso) para recorrer el ciclo completo de un pedido real pagado con CoDi.
+          </p>
+
+          <div class="scroll-steps-list" id="scrollStepsList">
+            <button type="button" class="scroll-step-item is-active" data-step="0">
+              <div class="scroll-step-num">01 / ESCANEA</div>
+              <div class="scroll-step-title">El cliente escanea el QR en tu pantalla</div>
+              <div class="scroll-step-desc">Sin instalar apps ni crear cuentas. Abre directo `/s/tu-negocio` como PWA ligera.</div>
+            </button>
+            <button type="button" class="scroll-step-item" data-step="1">
+              <div class="scroll-step-num">02 / ELIGE</div>
+              <div class="scroll-step-title">Busca en YouTube o pega un enlace</div>
+              <div class="scroll-step-desc">Elige fila Normal o salto VIP con los precios que definiste en tu panel.</div>
+            </button>
+            <button type="button" class="scroll-step-item" data-step="2">
+              <div class="scroll-step-num">03 / PAGA CODI</div>
+              <div class="scroll-step-title">QR bancario o Push a 10 dígitos</div>
+              <div class="scroll-step-desc">Cobra directo a tu CLABE mediante la API de Pey con 0% de comisión bancaria.</div>
+            </button>
+            <button type="button" class="scroll-step-item" data-step="3">
+              <div class="scroll-step-num">04 / SUENA EN VIVO</div>
+              <div class="scroll-step-title">Webhook firmado → Neon DB → TV</div>
+              <div class="scroll-step-desc">Se guarda en PostgreSQL, se audita en `/admin` y arranca automático en la pantalla.</div>
+            </button>
+          </div>
+
+          <div class="scroll-progress-bar">
+            <div class="scroll-progress-fill" id="scrollProgressFill"></div>
+          </div>
+        </div>
+
+        <div class="scroll-stage-visual">
+          <!-- Step 0 -->
+          <div class="stage-scene is-active" data-scene="0">
+            <div class="scene-svg-box">
+              <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="3">
+                <rect x="18" y="18" width="32" height="32" rx="6" stroke="#ff5a1f"/>
+                <rect x="27" y="27" width="14" height="14" rx="2" fill="#ff5a1f" stroke="none"/>
+                <rect x="70" y="18" width="32" height="32" rx="6" stroke="#f5f5f7"/>
+                <rect x="79" y="27" width="14" height="14" rx="2" fill="#f5f5f7" stroke="none"/>
+                <rect x="18" y="70" width="32" height="32" rx="6" stroke="#f5f5f7"/>
+                <rect x="27" y="79" width="14" height="14" rx="2" fill="#f5f5f7" stroke="none"/>
+                <circle cx="76" cy="76" r="5" fill="#10b981" stroke="none"/>
+                <circle cx="94" cy="76" r="5" fill="#ff5a1f" stroke="none"/>
+                <circle cx="76" cy="94" r="5" fill="#ff5a1f" stroke="none"/>
+                <circle cx="94" cy="94" r="5" fill="#10b981" stroke="none"/>
+              </svg>
+            </div>
+            <span class="scene-badge">GET /s/tu-sala · PWA INSTANTÁNEA</span>
+            <h3>Cero fricción para el cliente</h3>
+            <p style="color:var(--muted); max-width:36ch; font-size:0.9rem;">Cada sala tiene su propio QR dinámico en pantalla apuntando directo a su cola en vivo.</p>
+          </div>
+
+          <!-- Step 1 -->
+          <div class="stage-scene" data-scene="1">
+            <div class="scene-svg-box">
+              <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+                <circle cx="54" cy="54" r="28" stroke="#ff5a1f"/>
+                <path d="M75 75 L98 98" stroke="#f5f5f7" stroke-width="5"/>
+                <polygon points="48,42 68,54 48,66" fill="#10b981" stroke="none"/>
+              </svg>
+            </div>
+            <span class="scene-badge">YOUTUBE + SPOTIFY RESOLVER · NORMAL O VIP</span>
+            <h3>Cualquier canción en segundos</h3>
+            <p style="color:var(--muted); max-width:36ch; font-size:0.9rem;">Búsqueda real con filtros anti-cover, enlaces directos y salto de fila VIP configurable por el dueño.</p>
+          </div>
+
+          <!-- Step 2 -->
+          <div class="stage-scene" data-scene="2">
+            <div class="scene-svg-box">
+              <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="24" y="22" width="72" height="76" rx="14" stroke="#10b981"/>
+                <path d="M42 60 L54 72 L78 46" stroke="#10b981" stroke-width="5"/>
+                <circle cx="60" cy="14" r="4" fill="#ff5a1f" stroke="none"/>
+              </svg>
+            </div>
+            <span class="scene-badge">PEY API · CODI QR + PUSH 10 DÍGITOS</span>
+            <h3>Cobro directo 24/7 sin comisiones</h3>
+            <p style="color:var(--muted); max-width:36ch; font-size:0.9rem;">Paga desde la app bancaria con QR o notificación Push al celular. Ahorra 4.06% frente a terminales.</p>
+          </div>
+
+          <!-- Step 3 -->
+          <div class="stage-scene" data-scene="3">
+            <div class="scene-svg-box">
+              <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+                <rect x="14" y="24" width="92" height="58" rx="10" stroke="#ff5a1f"/>
+                <path d="M44 96 H76 M60 82 V96" stroke="#f5f5f7"/>
+                <rect x="32" y="54" width="8" height="18" rx="3" fill="#ff5a1f" stroke="none"/>
+                <rect x="48" y="40" width="8" height="32" rx="3" fill="#10b981" stroke="none"/>
+                <rect x="64" y="46" width="8" height="26" rx="3" fill="#ff5a1f" stroke="none"/>
+                <rect x="80" y="34" width="8" height="38" rx="3" fill="#10b981" stroke="none"/>
+              </svg>
+            </div>
+            <span class="scene-badge">NEON POSTGRESQL + WEBSOCKET BROADCAST</span>
+            <h3>Sincronización total en la pantalla</h3>
+            <p style="color:var(--muted); max-width:36ch; font-size:0.9rem;">La canción entra al reproductor TV con watchdog automático y suma al corte en vivo del panel.</p>
+          </div>
+
+          <div style="position:relative; z-index:1; display:flex; justify-content:space-between; font-family:var(--mono); font-size:0.72rem; color:var(--muted); border-top:1px dotted var(--border); padding-top:12px;">
+            <span>ESTADO: EN LÍNEA</span>
+            <span id="stageStepReadout">PASO 01 / 04</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. SIX-PART TEARDOWN -->
+  <section id="arquitectura" class="lp-section">
+    <div class="lp-kicker">SIX-PART TEARDOWN · ARQUITECTURA</div>
+    <h2 class="lp-heading">Seis piezas de ingeniería trabajando como una sola.</h2>
+    <p class="lp-lead">
+      Pasa el cursor o toca cualquier capa para inspeccionar cómo se conectan el frontend, los cobros CoDi, los WebSockets y Neon PostgreSQL.
+    </p>
+
+    <div class="teardown-layout">
+      <div class="teardown-stack-visual">
+        <svg class="teardown-svg" viewBox="0 0 360 360" fill="none" xmlns="http://www.w3.org/2000/svg" id="teardownSvg">
+          <!-- Layer 5 (bottom) -->
+          <g class="td-layer" data-layer="5">
+            <polygon points="180,266 320,304 180,342 40,304" fill="#141923" stroke="#10b981" stroke-width="2"/>
+            <text x="180" y="308" text-anchor="middle" fill="#f5f5f7" font-family="JetBrains Mono" font-size="11">06 · NEON POSTGRESQL</text>
+          </g>
+          <!-- Layer 4 -->
+          <g class="td-layer" data-layer="4">
+            <polygon points="180,222 320,260 180,298 40,260" fill="#15151d" stroke="#ff5a1f" stroke-width="2"/>
+            <text x="180" y="264" text-anchor="middle" fill="#f5f5f7" font-family="JetBrains Mono" font-size="11">05 · PANTALLA TV &amp; WATCHDOG</text>
+          </g>
+          <!-- Layer 3 -->
+          <g class="td-layer" data-layer="3">
+            <polygon points="180,178 320,216 180,254 40,216" fill="#141923" stroke="#10b981" stroke-width="2"/>
+            <text x="180" y="220" text-anchor="middle" fill="#f5f5f7" font-family="JetBrains Mono" font-size="11">04 · COLA VIP WEBSOCKETS</text>
+          </g>
+          <!-- Layer 2 -->
+          <g class="td-layer" data-layer="2">
+            <polygon points="180,134 320,172 180,210 40,172" fill="#15151d" stroke="#ff5a1f" stroke-width="2"/>
+            <text x="180" y="176" text-anchor="middle" fill="#f5f5f7" font-family="JetBrains Mono" font-size="11">03 · WEBHOOKS HMAC</text>
+          </g>
+          <!-- Layer 1 -->
+          <g class="td-layer" data-layer="1">
+            <polygon points="180,90 320,128 180,166 40,128" fill="#141923" stroke="#10b981" stroke-width="2"/>
+            <text x="180" y="132" text-anchor="middle" fill="#f5f5f7" font-family="JetBrains Mono" font-size="11">02 · MOTOR CODI (PEY)</text>
+          </g>
+          <!-- Layer 0 (top) -->
+          <g class="td-layer is-active" data-layer="0">
+            <polygon points="180,46 320,84 180,122 40,84" fill="#211613" stroke="#ff5a1f" stroke-width="2.4"/>
+            <text x="180" y="88" text-anchor="middle" fill="#ffffff" font-family="JetBrains Mono" font-size="11" font-weight="700">01 · PWA MÓVIL &amp; BUSCADOR</text>
+          </g>
+        </svg>
+        <div style="font-family:var(--mono); font-size:0.74rem; color:var(--muted); text-align:center;" id="teardownReadout">
+          CAPA ACTIVA: 01 · PWA MÓVIL &amp; BUSCADOR YOUTUBE
+        </div>
+      </div>
+
+      <div class="teardown-grid" id="teardownGrid">
+        <button type="button" class="teardown-card is-active" data-layer="0">
+          <div class="td-card-head">
+            <span class="td-card-num">01 / CLIENTE</span>
+            <span class="td-card-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><circle cx="12" cy="17.5" r="1" fill="currentColor"/></svg>
+            </span>
+          </div>
+          <div class="td-card-title">PWA Móvil &amp; Buscador</div>
+          <div class="td-card-desc">Búsqueda en vivo de YouTube, soporte de enlaces externos, historial por dispositivo y tema sincronizado.</div>
+        </button>
+
+        <button type="button" class="teardown-card" data-layer="1">
+          <div class="td-card-head">
+            <span class="td-card-num">02 / PAGOS</span>
+            <span class="td-card-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>
+            </span>
+          </div>
+          <div class="td-card-title">Motor CoDi (Pey)</div>
+          <div class="td-card-desc">Genera códigos QR CoDi y cobros Push a 10 dígitos en tiempo real, con 0% de comisión bancaria.</div>
+        </button>
+
+        <button type="button" class="teardown-card" data-layer="2">
+          <div class="td-card-head">
+            <span class="td-card-num">03 / SEGURIDAD</span>
+            <span class="td-card-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+            </span>
+          </div>
+          <div class="td-card-title">Webhooks &amp; Idempotencia</div>
+          <div class="td-card-desc">Validación HMAC de firmas Pey, precios verificados en servidor y bloqueo contra cobros duplicados.</div>
+        </button>
+
+        <button type="button" class="teardown-card" data-layer="3">
+          <div class="td-card-head">
+            <span class="td-card-num">04 / TIEMPO REAL</span>
+            <span class="td-card-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h4l3-7 4 14 3-7h2"/></svg>
+            </span>
+          </div>
+          <div class="td-card-title">Cola VIP WebSockets</div>
+          <div class="td-card-desc">Salas aisladas por slug (`/s/:slug`) con broadcast instantáneo de cola, canciones y cambios de tema.</div>
+        </button>
+
+        <button type="button" class="teardown-card" data-layer="4">
+          <div class="td-card-head">
+            <span class="td-card-num">05 / EXHIBICIÓN</span>
+            <span class="td-card-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8.5 20.5h7M12 17v3.5"/></svg>
+            </span>
+          </div>
+          <div class="td-card-title">Pantalla TV Continua</div>
+          <div class="td-card-desc">YouTube IFrame API con watchdog anti-bloqueo, QR dinámico en pantalla y barra de telemetría.</div>
+        </button>
+
+        <button type="button" class="teardown-card" data-layer="5">
+          <div class="td-card-head">
+            <span class="td-card-num">06 / PERSISTENCIA</span>
+            <span class="td-card-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.66 3.58 3 8 3s8-1.34 8-3V6"/><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"/></svg>
+            </span>
+          </div>
+          <div class="td-card-title">Neon PostgreSQL &amp; Admin</div>
+          <div class="td-card-desc">Historial real de salas, auditoría CoDi, cálculo de comisiones ahorradas, precios y paletas persistentes.</div>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. ROTATABLE 3D CONFIGURATOR -->
+  <section id="configurador" class="lp-section">
+    <div class="lp-kicker">ROTATABLE 3D CONFIGURATOR</div>
+    <h2 class="lp-heading">Gira, personaliza y lanza tu propia sala.</h2>
+    <p class="lp-lead">
+      Arrastra el visor 3D para rotar la consola RokoPay, prueba el giro de tu negocio y elige una paleta de colores. Cada sala también puede cambiar su tema en vivo presionando <strong style="color:var(--accent)">E</strong>.
+    </p>
+
+    <div class="config-shell">
+      <div class="config-3d-stage" id="config3dWrap">
+        <div class="config-drag-hint">↻ ARRASTRA PARA ROTAR 360° · WEBGL</div>
+      </div>
+
+      <div class="config-panel">
+        <div>
+          <div class="config-label">1. Giro de tu negocio (morphing 3D)</div>
+          <div class="config-venue-grid" id="configVenueGrid">
+            <button type="button" class="config-chip is-active" data-venue="Bar / Antro" data-shape="bar">Bar / Antro</button>
+            <button type="button" class="config-chip" data-venue="Cafetería" data-shape="cafe">Cafetería</button>
+            <button type="button" class="config-chip" data-venue="Restaurante" data-shape="restaurante">Restaurante</button>
+            <button type="button" class="config-chip" data-venue="Gimnasio" data-shape="gym">Gimnasio</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="config-label">2. Paleta visual sincronizada</div>
+          <div class="config-palette-grid" id="configPaletteGrid">
+            <button type="button" class="palette-chip is-active" data-preset="rokopay" data-accent="#ff5a1f" data-sec="#10b981" data-bg="#0a0a0c">
+              <div class="palette-dots"><span style="background:#0a0a0c"></span><span style="background:#ff5a1f"></span><span style="background:#10b981"></span></div>
+              <span>Hi-Fi Naranja</span>
+            </button>
+            <button type="button" class="palette-chip" data-preset="neon-bar" data-accent="#ff2e93" data-sec="#00e5ff" data-bg="#07060f">
+              <div class="palette-dots"><span style="background:#07060f"></span><span style="background:#ff2e93"></span><span style="background:#00e5ff"></span></div>
+              <span>Neón Bar</span>
+            </button>
+            <button type="button" class="palette-chip" data-preset="cafe-hifi" data-accent="#e89142" data-sec="#52c495" data-bg="#14100d">
+              <div class="palette-dots"><span style="background:#14100d"></span><span style="background:#e89142"></span><span style="background:#52c495"></span></div>
+              <span>Café Vinilo</span>
+            </button>
+            <button type="button" class="palette-chip" data-preset="gym-volt" data-accent="#b4ff29" data-sec="#00e096" data-bg="#090b08">
+              <div class="palette-dots"><span style="background:#090b08"></span><span style="background:#b4ff29"></span><span style="background:#00e096"></span></div>
+              <span>Gym Pulso</span>
+            </button>
+            <button type="button" class="palette-chip" data-preset="fosforo" data-accent="#22ff66" data-sec="#6effa8" data-bg="#050a06">
+              <div class="palette-dots"><span style="background:#050a06"></span><span style="background:#22ff66"></span><span style="background:#6effa8"></span></div>
+              <span>Fósforo CRT</span>
+            </button>
+            <button type="button" class="palette-chip" data-preset="cobalto" data-accent="#4d7cff" data-sec="#ff4d6a" data-bg="#060914">
+              <div class="palette-dots"><span style="background:#060914"></span><span style="background:#4d7cff"></span><span style="background:#ff4d6a"></span></div>
+              <span>Cobalto</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="config-summary" id="configSummary">
+          Giro: Bar / Antro · Tema: Hi-Fi Naranja · Dots Reactivos ON
+        </div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <a href="/crear?venue=Bar+%2F+Antro&preset=rokopay" id="configLaunchBtn" class="lp-btn lp-btn-primary lp-btn-lg" style="flex:1;">
+            <span>Crear sala con este estilo →</span>
+          </a>
+          <a href="/s/astralx" class="lp-btn lp-btn-ghost lp-btn-lg">Ver demo</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="lp-footer">
+    <div class="lp-footer-inner">
+      <div class="lp-brand" style="justify-content:center;">
+        <img src="/assets/rokopay-logo.png" alt="RokoPay" />
+        <span>RokoPay</span>
+      </div>
+      <p style="color:var(--muted); font-size:0.88rem; margin-top:10px;">
+        Rockola digital SaaS multi-sala en tiempo real con CoDi (Pey) y Neon PostgreSQL.
+      </p>
+      <div class="lp-footer-links">
+        <a href="/crear">Crear Sala</a>
+        <a href="/s/astralx">Sala AstralX</a>
+        <a href="/screen">Pantalla TV</a>
+        <a href="/admin">Panel Dueño</a>
+      </div>
+    </div>
+  </footer>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module" src="/landing.js"></script>
+</body>
+</html>

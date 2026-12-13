@@ -34,7 +34,7 @@ function isDbEnabled() {
 async function getRoom(slug) {
   if (!pool) return null;
   const { rows } = await pool.query(
-    'SELECT slug, name, venue_type, normal_price::float AS "normalPrice", vip_price::float AS "vipPrice", admin_pin AS "adminPin", created_at AS "createdAt" FROM rooms WHERE slug = $1',
+    'SELECT slug, name, venue_type AS "venueType", normal_price::float AS "normalPrice", vip_price::float AS "vipPrice", admin_pin AS "adminPin", COALESCE(theme, \'{}\'::jsonb) AS theme, created_at AS "createdAt" FROM rooms WHERE slug = $1',
     [slug]
   );
   return rows[0] || null;
@@ -43,7 +43,7 @@ async function getRoom(slug) {
 async function listRooms() {
   if (!pool) return [];
   const { rows } = await pool.query(
-    `SELECT r.slug, r.name, r.venue_type AS "venueType", r.normal_price::float AS "normalPrice", r.vip_price::float AS "vipPrice", r.created_at AS "createdAt",
+    `SELECT r.slug, r.name, r.venue_type AS "venueType", r.normal_price::float AS "normalPrice", r.vip_price::float AS "vipPrice", COALESCE(r.theme, '{}'::jsonb) AS theme, r.created_at AS "createdAt",
             COALESCE(SUM(CASE WHEN o.status = 'PAID' THEN o.amount ELSE 0 END), 0)::float AS "totalRevenue",
             COUNT(CASE WHEN o.status = 'PAID' THEN 1 END)::int AS "totalSongsPaid"
      FROM rooms r
@@ -55,13 +55,13 @@ async function listRooms() {
   return rows;
 }
 
-async function createRoom({ slug, name, venueType, normalPrice, vipPrice, adminPin }) {
+async function createRoom({ slug, name, venueType, normalPrice, vipPrice, adminPin, theme = {} }) {
   if (!pool) return null;
   const { rows } = await pool.query(
-    `INSERT INTO rooms (slug, name, venue_type, normal_price, vip_price, admin_pin)
-     VALUES ($1, $2, $3, $4, $5, $6)
-     RETURNING slug, name, venue_type AS "venueType", normal_price::float AS "normalPrice", vip_price::float AS "vipPrice", admin_pin AS "adminPin", created_at AS "createdAt"`,
-    [slug, name, venueType, normalPrice, vipPrice, adminPin]
+    `INSERT INTO rooms (slug, name, venue_type, normal_price, vip_price, admin_pin, theme)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+     RETURNING slug, name, venue_type AS "venueType", normal_price::float AS "normalPrice", vip_price::float AS "vipPrice", admin_pin AS "adminPin", COALESCE(theme, '{}'::jsonb) AS theme, created_at AS "createdAt"`,
+    [slug, name, venueType, normalPrice, vipPrice, adminPin, JSON.stringify(theme || {})]
   );
   return rows[0];
 }
@@ -72,8 +72,20 @@ async function updateRoomPricing(slug, { normalPrice, vipPrice }) {
     `UPDATE rooms
      SET normal_price = $2, vip_price = $3
      WHERE slug = $1
-     RETURNING slug, name, venue_type AS "venueType", normal_price::float AS "normalPrice", vip_price::float AS "vipPrice"`,
+     RETURNING slug, name, venue_type AS "venueType", normal_price::float AS "normalPrice", vip_price::float AS "vipPrice", COALESCE(theme, '{}'::jsonb) AS theme`,
     [slug, normalPrice, vipPrice]
+  );
+  return rows[0] || null;
+}
+
+async function updateRoomTheme(slug, theme) {
+  if (!pool) return null;
+  const { rows } = await pool.query(
+    `UPDATE rooms
+     SET theme = $2::jsonb
+     WHERE slug = $1
+     RETURNING slug, name, venue_type AS "venueType", COALESCE(theme, '{}'::jsonb) AS theme`,
+    [slug, JSON.stringify(theme || {})]
   );
   return rows[0] || null;
 }
@@ -232,6 +244,7 @@ module.exports = {
   listRooms,
   createRoom,
   updateRoomPricing,
+  updateRoomTheme,
   insertPendingOrder,
   markOrderPaidDb,
   setQueueStatusDb,

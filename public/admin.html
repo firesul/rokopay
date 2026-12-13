@@ -41,7 +41,10 @@
         <span id="roomBadge" class="badge badge-live">Panel Dueño</span>
       </div>
       <div class="header-actions">
-        <a id="navClient" href="/" class="btn btn-ghost btn-compact">Vista Cliente</a>
+        <button type="button" class="btn btn-ghost btn-compact theme-trigger-btn" onclick="window.RokoTheme && window.RokoTheme.openEditor()">
+          <span>Estilo <kbd class="kbd-hint">E</kbd></span>
+        </button>
+        <a id="navClient" href="/s/astralx" class="btn btn-ghost btn-compact">Vista Cliente</a>
         <a id="navScreen" href="/screen" class="btn btn-ghost btn-compact">Pantalla TV</a>
         <a href="/crear" class="btn btn-ghost btn-compact">Crear Sala</a>
       </div>
@@ -112,9 +115,10 @@
         <div style="display:flex; flex-direction:column; gap:16px;">
           <div class="card">
             <div class="deck-kicker" style="margin-bottom:10px;">CONTROLES DE DJ Y PRECIOS</div>
-            <div style="display:flex; gap:8px; margin-bottom:14px;">
+            <div style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap;">
               <button id="adminNextBtn" class="btn btn-primary" type="button" style="flex:1;">Siguiente canción</button>
               <button id="adminClearBtn" class="btn btn-ghost" type="button">Limpiar cola</button>
+              <button type="button" class="btn btn-ghost" style="width:100%;" onclick="window.RokoTheme && window.RokoTheme.openEditor()">Personalizar paleta y dots de la sala (Tecla E)</button>
             </div>
             <form id="pricingForm" style="display:flex; flex-direction:column; gap:10px; border-top:1px dotted var(--border); padding-top:12px;">
               <div>
@@ -147,8 +151,8 @@
 
     const navClient = document.getElementById('navClient');
     const navScreen = document.getElementById('navScreen');
+    navClient.href = '/s/' + encodeURIComponent(roomSlug);
     if (roomSlug !== 'astralx') {
-      navClient.href = '/s/' + encodeURIComponent(roomSlug);
       navScreen.href = '/s/' + encodeURIComponent(roomSlug) + '/screen';
     }
 
@@ -195,6 +199,9 @@
       pinGate.style.display = 'none';
       dashboard.style.display = 'block';
       document.getElementById('roomBadge').textContent = data.room.name;
+      if (data.room?.theme && window.RokoTheme) {
+        window.RokoTheme.apply(data.room.theme);
+      }
       document.getElementById('kpiToday').textContent = `$${Number(data.kpis.todayRevenue).toFixed(2)} MXN`;
       document.getElementById('kpiTotal').textContent = `$${Number(data.kpis.totalRevenue).toFixed(2)} MXN`;
       document.getElementById('kpiSaved').textContent = `$${Number(data.kpis.feesSaved).toFixed(2)} MXN`;
@@ -291,6 +298,9 @@
       ws.onmessage = (evt) => {
         try {
           const msg = JSON.parse(evt.data);
+          if (msg.type === 'state' && msg.data?.theme && window.RokoTheme) {
+            window.RokoTheme.apply(msg.data.theme);
+          }
           if (msg.type === 'event' && msg.event === 'payment_confirmed') {
             const s = msg.data?.song;
             if (s) {
@@ -306,5 +316,6 @@
       loadDashboard().then((ok) => { if (ok) connectAdminWS(); });
     }
   </script>
+  <script src="/theme-engine.js"></script>
 </body>
 </html>

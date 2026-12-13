@@ -12,6 +12,35 @@ const DEFAULT_PRICING = {
   priority: { label: 'Prioridad VIP', amount: 0.05, priority: true }
 };
 
+const DEFAULT_THEME = {
+  preset: 'rokopay',
+  bg: '#0a0a0c',
+  surface: '#131316',
+  accent: '#ff5a1f',
+  secondary: '#10b981',
+  text: '#f5f5f7',
+  bgStyle: 'dots-reactive',
+  dotDensity: 'normal'
+};
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const ALLOWED_BG_STYLES = new Set(['dots-reactive', 'dots-static', 'pulse-grid', 'clean']);
+const ALLOWED_DOT_DENSITY = new Set(['subtle', 'normal', 'vivid']);
+
+function normalizeTheme(raw = {}) {
+  const t = raw && typeof raw === 'object' ? raw : {};
+  return {
+    preset: typeof t.preset === 'string' && t.preset.trim() ? t.preset.trim().slice(0, 32) : DEFAULT_THEME.preset,
+    bg: HEX_COLOR_RE.test(t.bg || '') ? t.bg.toLowerCase() : DEFAULT_THEME.bg,
+    surface: HEX_COLOR_RE.test(t.surface || '') ? t.surface.toLowerCase() : DEFAULT_THEME.surface,
+    accent: HEX_COLOR_RE.test(t.accent || '') ? t.accent.toLowerCase() : DEFAULT_THEME.accent,
+    secondary: HEX_COLOR_RE.test(t.secondary || '') ? t.secondary.toLowerCase() : DEFAULT_THEME.secondary,
+    text: HEX_COLOR_RE.test(t.text || '') ? t.text.toLowerCase() : DEFAULT_THEME.text,
+    bgStyle: ALLOWED_BG_STYLES.has(t.bgStyle) ? t.bgStyle : DEFAULT_THEME.bgStyle,
+    dotDensity: ALLOWED_DOT_DENSITY.has(t.dotDensity) ? t.dotDensity : DEFAULT_THEME.dotDensity
+  };
+}
+
 const MAX_SEEN_TX_IDS = 2000;
 
 class RokoQueue {
@@ -23,6 +52,7 @@ class RokoQueue {
       normal: { label: 'Normal', amount: Number(roomConfig.normalPrice) || 0.01, priority: false },
       priority: { label: 'Prioridad VIP', amount: Number(roomConfig.vipPrice) || 0.05, priority: true }
     };
+    this.theme = normalizeTheme(roomConfig.theme);
     this.catalog = [...DEFAULT_CATALOG];
     this.queue = [];
     this.nowPlaying = null;
@@ -51,6 +81,12 @@ class RokoQueue {
     this.notify();
   }
 
+  updateTheme(themePatch) {
+    this.theme = normalizeTheme({ ...this.theme, ...(themePatch || {}) });
+    this.notify();
+    return this.theme;
+  }
+
   hydrateFromSnapshot(snapshot) {
     if (!snapshot) return;
     if (snapshot.room) {
@@ -58,6 +94,9 @@ class RokoQueue {
       this.venueType = snapshot.room.venueType || this.venueType;
       this.pricing.normal.amount = Number(snapshot.room.normalPrice) || 0.01;
       this.pricing.priority.amount = Number(snapshot.room.vipPrice) || 0.05;
+      if (snapshot.room.theme && Object.keys(snapshot.room.theme).length > 0) {
+        this.theme = normalizeTheme(snapshot.room.theme);
+      }
     }
     if (snapshot.stats) {
       this.totalRevenue = Number(snapshot.stats.totalRevenue) || 0;
@@ -201,7 +240,8 @@ class RokoQueue {
         totalSongsPaid: this.totalSongsPaid,
         queueLength: this.queue.length
       },
-      pricing: this.pricing
+      pricing: this.pricing,
+      theme: this.theme
     };
   }
 }
@@ -255,4 +295,4 @@ class RoomManager {
   }
 }
 
-module.exports = { RokoQueue, RoomManager, PRICING: DEFAULT_PRICING };
+module.exports = { RokoQueue, RoomManager, PRICING: DEFAULT_PRICING, DEFAULT_THEME, normalizeTheme };

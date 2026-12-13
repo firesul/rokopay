@@ -18,12 +18,16 @@
 
   <div class="mobile-container">
     <header class="header">
-      <div class="logo">
+      <a href="/" class="logo" style="text-decoration:none;">
         <img src="/assets/rokopay-logo.png" alt="RokoPay" class="logo-mark" />
         <span>RokoPay</span>
-      </div>
+      </a>
       <div class="header-actions">
         <span id="modeBadge" class="badge badge-demo">Cargando...</span>
+        <button type="button" class="btn btn-ghost btn-compact screen-link-btn theme-trigger-btn" onclick="window.RokoTheme && window.RokoTheme.openEditor()" title="Personalizar paleta y fondo (atajo: E)">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1.2" fill="currentColor"/><circle cx="15" cy="10" r="1.2" fill="currentColor"/><circle cx="12" cy="15" r="1.2" fill="currentColor"/></svg>
+          <span>Estilo <kbd class="kbd-hint">E</kbd></span>
+        </button>
         <a href="/crear" class="btn btn-ghost btn-compact screen-link-btn">
           <span>Crear Sala</span>
         </a>
@@ -193,6 +197,7 @@
     </div>
   </div>
 
+  <script src="/theme-engine.js"></script>
   <script src="/mobile.js"></script>
 </body>
 </html>

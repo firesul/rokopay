@@ -6,7 +6,7 @@ const { WebSocketServer } = require('ws');
 const QRCode = require('qrcode');
 
 const db = require('./src/db');
-const { RoomManager } = require('./src/queue');
+const { RoomManager, normalizeTheme } = require('./src/queue');
 const { PeyService } = require('./src/pey');
 const { searchYouTube, extractYouTubeId, fetchYouTubeMeta, parseExternalMusicUrl } = require('./src/youtube');
 
@@ -167,10 +167,14 @@ app.use((err, req, res, next) => {
   return next(err);
 });
 
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), { index: false }));
 
 // Rutas de vistas principales y Multi-Salas
 app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'landing.html'));
+});
+
+app.get('/app', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
@@ -257,6 +261,7 @@ app.post('/api/rooms', async (req, res) => {
     const normalPrice = Number(req.body?.normalPrice ?? 0.01);
     const vipPrice = Number(req.body?.vipPrice ?? 0.05);
     const adminPin = sanitizeText(req.body?.adminPin || '1234', 12);
+    const theme = req.body?.theme ? normalizeTheme(req.body.theme) : undefined;
 
     if (!name || name.length < 2) {
       return res.status(400).json({ error: 'Escribe el nombre de tu negocio o evento' });
@@ -279,7 +284,7 @@ app.post('/api/rooms', async (req, res) => {
       if (existing) {
         return res.status(409).json({ error: `Ya existe una sala con el enlace /s/${slug}` });
       }
-      const created = await db.createRoom({ slug, name, venueType, normalPrice, vipPrice, adminPin });
+      const created = await db.createRoom({ slug, name, venueType, normalPrice, vipPrice, adminPin, theme });
       const q = roomManager.createInMemoryQueue(created);
       ensureRoomSubscription(q);
       return res.status(201).json({ room: created });
@@ -288,7 +293,7 @@ app.post('/api/rooms', async (req, res) => {
     if (roomManager.rooms.has(slug)) {
       return res.status(409).json({ error: `Ya existe una sala con el enlace /s/${slug}` });
     }
-    const created = { slug, name, venueType, normalPrice, vipPrice };
+    const created = { slug, name, venueType, normalPrice, vipPrice, theme: normalizeTheme(theme) };
     const q = roomManager.createInMemoryQueue(created);
     ensureRoomSubscription(q);
     return res.status(201).json({ room: created });
@@ -348,7 +353,8 @@ app.get('/api/rooms/:slug/admin', async (req, res) => {
         name: room.name,
         venueType: room.venueType,
         normalPrice: queue.pricing.normal.amount,
-        vipPrice: queue.pricing.priority.amount
+        vipPrice: queue.pricing.priority.amount,
+        theme: queue.theme
       },
       kpis: {
         ...adminData.kpis,
@@ -400,6 +406,23 @@ app.post('/api/rooms/:slug/clear', async (req, res) => {
   }
 });
 
+app.post('/api/rooms/:slug/theme', async (req, res) => {
+  try {
+    const room = await authorizeAdmin(req, res);
+    if (!room) return;
+    const queue = await getRoomQueueOrThrow(room.slug);
+    const nextTheme = normalizeTheme({ ...queue.theme, ...(req.body?.theme || req.body || {}) });
+    if (db.isDbEnabled()) {
+      await db.updateRoomTheme(room.slug, nextTheme);
+    }
+    queue.updateTheme(nextTheme);
+    res.json({ ok: true, theme: nextTheme });
+  } catch (err) {
+    console.error('Error actualizando tema:', err.message);
+    res.status(500).json({ error: 'No se pudo actualizar el tema de la sala' });
+  }
+});
+
 // Buscador real en YouTube
 app.get('/api/youtube/search', async (req, res) => {
   try {
@@ -419,8 +442,7 @@ app.get('/api/room-qr', async (req, res) => {
     const protocol = req.headers['x-forwarded-proto'] || req.protocol;
     const host = req.headers['x-forwarded-host'] || req.get('host');
     const roomSlug = normalizeSlug(req.query.room) || 'astralx';
-    const defaultUrl =
-      roomSlug === 'astralx' ? `${protocol}://${host}/` : `${protocol}://${host}/s/${roomSlug}`;
+    const defaultUrl = `${protocol}://${host}/s/${roomSlug}`;
     let targetUrl = defaultUrl;
 
     if (req.query.url) {

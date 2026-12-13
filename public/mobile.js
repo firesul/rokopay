@@ -19,9 +19,13 @@ const roomMatch = location.pathname.match(/^\/s\/([a-z0-9-]+)/i);
 const roomSlug = roomMatch ? roomMatch[1].toLowerCase() : 'astralx';
 const HISTORY_KEY = `rokopay_history_v1_${roomSlug}`;
 
-const screenLinkEl = document.querySelector('a.screen-link-btn');
+const screenLinkEl = document.querySelector('a[href="/screen"]');
 if (screenLinkEl) {
   screenLinkEl.href = roomSlug === 'astralx' ? '/screen' : `/s/${encodeURIComponent(roomSlug)}/screen`;
+}
+const adminLinkEl = document.querySelector('a[href="/admin"]');
+if (adminLinkEl) {
+  adminLinkEl.href = roomSlug === 'astralx' ? '/admin' : `/s/${encodeURIComponent(roomSlug)}/admin`;
 }
 const WS_BACKOFF_MS = [1500, 3000, 5000];
 const MODAL_STATUS_CLASSES = ['is-pending', 'is-sending', 'is-paid', 'is-error'];
@@ -747,6 +751,10 @@ function updateStateUI(state) {
     if (vipPriceEl && state.pricing.priority) {
       vipPriceEl.textContent = `$${Number(state.pricing.priority.amount).toFixed(2)} MXN`;
     }
+  }
+
+  if (state.theme && window.RokoTheme) {
+    window.RokoTheme.apply(state.theme);
   }
 
   if (state.pey && modeBadgeEl) {

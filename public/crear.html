@@ -39,7 +39,7 @@
         <span>RokoPay</span>
       </a>
       <div class="header-actions">
-        <a href="/" class="btn btn-ghost btn-compact">Sala Demo</a>
+        <a href="/s/astralx" class="btn btn-ghost btn-compact">Sala Demo</a>
         <a href="/screen" class="btn btn-ghost btn-compact">TV Demo</a>
         <a href="/admin" class="btn btn-ghost btn-compact">Panel Dueño</a>
       </div>
@@ -114,6 +114,7 @@
     </div>
   </div>
 
+  <script src="/theme-engine.js"></script>
   <script>
     const form = document.getElementById('createRoomForm');
     const errEl = document.getElementById('createRoomError');
@@ -121,6 +122,25 @@
     const createdBox = document.getElementById('createdRoomBox');
     const roomsList = document.getElementById('roomsList');
     const toastEl = document.getElementById('appToast');
+
+    const params = new URLSearchParams(location.search);
+    const paramVenue = params.get('venue');
+    const paramPreset = params.get('preset');
+    let selectedTheme = undefined;
+    if (paramVenue) {
+      const venueSel = document.getElementById('venueType');
+      if (venueSel) {
+        const match = Array.from(venueSel.options).find(o => o.value.toLowerCase().includes(paramVenue.toLowerCase().split(' ')[0]));
+        if (match) venueSel.value = match.value;
+      }
+    }
+    if (paramPreset && window.RokoTheme && Array.isArray(window.RokoTheme.PRESETS)) {
+      const found = window.RokoTheme.PRESETS.find(p => p.id === paramPreset);
+      if (found) {
+        selectedTheme = { ...found, preset: found.id };
+        window.RokoTheme.apply(selectedTheme);
+      }
+    }
 
     function showToast(msg, type = 'info') {
       toastEl.className = 'toast show toast-' + type;
@@ -143,7 +163,7 @@
         }
         roomsList.innerHTML = rooms.map(r => {
           const base = r.slug === 'astralx' ? '' : '/s/' + encodeURIComponent(r.slug);
-          const clientHref = base || '/';
+          const clientHref = '/s/' + encodeURIComponent(r.slug);
           const screenHref = (base || '') + '/screen';
           const adminHref = (base || '') + '/admin';
           return `
@@ -181,7 +201,8 @@
             venueType: document.getElementById('venueType').value,
             adminPin: document.getElementById('adminPin').value,
             normalPrice: Number(document.getElementById('normalPrice').value),
-            vipPrice: Number(document.getElementById('vipPrice').value)
+            vipPrice: Number(document.getElementById('vipPrice').value),
+            theme: selectedTheme
           })
         });
         const data = await res.json();
