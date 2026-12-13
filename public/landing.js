@@ -2,15 +2,27 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const SHAPE_META = {
-  vinyl: { kicker: 'MODO INSTRUMENTO · GLB', title: 'Tornamesa & Vinilo Hi-Fi', url: '/models/vinyl.glb', scale: 1.05, rotX: 0.42 },
-  bar: { kicker: 'CASO DE USO · BAR / ANTRO', title: 'Copa Nocturna & Ritmo DJ', url: '/models/bar.glb', scale: 1.05, rotX: 0.14 },
-  cafe: { kicker: 'CASO DE USO · CAFETERÍA', title: 'Taza Espresso & Ambiente Indie', url: '/models/cafe.glb', scale: 1.15, rotX: 0.24 },
-  restaurante: { kicker: 'CASO DE USO · RESTAURANTE', title: 'Cloche Lounge & Acústica', url: '/models/restaurante.glb', scale: 1.02, rotX: 0.26 },
-  gym: { kicker: 'CASO DE USO · GIMNASIO', title: 'Mancuerna Pro & Pulso', url: '/models/gym.glb', scale: 1.12, rotX: 0.22 }
+  vinyl: { title: 'Tornamesa Hi-Fi', url: '/models/vinyl.glb', scale: 1.08, rotX: 0.44 },
+  bar: { title: 'Bar / Antro', url: '/models/bar.glb', scale: 1.06, rotX: 0.14 },
+  cafe: { title: 'Cafetería', url: '/models/cafe.glb', scale: 1.16, rotX: 0.24 },
+  restaurante: { title: 'Restaurante', url: '/models/restaurante.glb', scale: 1.04, rotX: 0.26 },
+  gym: { title: 'Gimnasio', url: '/models/gym.glb', scale: 1.14, rotX: 0.2 }
 };
 
 const SHAPE_ORDER = ['vinyl', 'bar', 'cafe', 'restaurante', 'gym'];
 const NOTE_GLYPHS = ['♪', '♫', '♬', '♩'];
+const MULTICOLOR_PALETTE = [
+  '#ff5a1f',
+  '#ff2e93',
+  '#00e5ff',
+  '#10b981',
+  '#fbbf24',
+  '#a855f7',
+  '#b4ff29',
+  '#38bdf8',
+  '#fb7185',
+  '#f97316'
+];
 
 let globalAccent = '#ff5a1f';
 let globalSecondary = '#10b981';
@@ -24,71 +36,76 @@ function hexToRgbObj(hex) {
   };
 }
 
+function pickRandomColor() {
+  return MULTICOLOR_PALETTE[Math.floor(Math.random() * MULTICOLOR_PALETTE.length)];
+}
+
 /* =========================================================
-   Musical-Note Glitch Particle Texture Generator
+   Random Multicolor Musical-Note Glitch Sprites
    ========================================================= */
-function createNoteTexture(glyph, mainColor, glitchColor) {
+function createMulticolorNoteTexture(glyph, mainColor, glitchColor) {
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext('2d');
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = 'bold 82px "Plus Jakarta Sans", "Segoe UI Symbol", sans-serif';
+  ctx.font = 'bold 84px "Plus Jakarta Sans", "Segoe UI Symbol", sans-serif';
 
-  // Chromatic glitch shadow offsets
-  ctx.globalAlpha = 0.72;
+  // Chromatic glitch split
+  ctx.globalAlpha = 0.78;
   ctx.fillStyle = glitchColor;
-  ctx.fillText(glyph, 58, 66);
+  ctx.fillText(glyph, 57, 67);
   ctx.fillStyle = '#00e5ff';
-  ctx.fillText(glyph, 70, 62);
+  ctx.fillText(glyph, 71, 61);
 
-  // Main bright musical note
+  // Colored glowing musical note
   ctx.globalAlpha = 1.0;
   ctx.shadowColor = mainColor;
-  ctx.shadowBlur = 16;
-  ctx.fillStyle = '#ffffff';
+  ctx.shadowBlur = 18;
+  ctx.fillStyle = mainColor;
   ctx.fillText(glyph, 64, 64);
+
+  // Crisp bright highlight core
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 0.45;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(glyph, 63, 63);
 
   const tex = new THREE.CanvasTexture(c);
   tex.needsUpdate = true;
   return tex;
 }
 
-/* =========================================================
-   Musical-Note Glitch Burst System (WebGL Sprites)
-   ========================================================= */
 class MusicalNoteGlitchSystem {
-  constructor(parentGroup, accentHex, secHex) {
+  constructor(parentGroup) {
     this.group = new THREE.Group();
     parentGroup.add(this.group);
     this.notes = [];
     this.glitchTimer = 0;
     this.glitchDuration = 0.62;
-    this.textures = [];
-    this.rebuildTextures(accentHex, secHex);
-  }
-
-  rebuildTextures(accentHex, secHex) {
-    this.textures.forEach((t) => t.dispose());
-    this.textures = NOTE_GLYPHS.map((g, i) =>
-      createNoteTexture(g, i % 2 === 0 ? accentHex : secHex, i % 2 === 0 ? secHex : accentHex)
-    );
+    this.texturePool = [];
+    // Pre-generate a rich randomized multicolor pool of musical notes
+    for (let i = 0; i < 20; i++) {
+      const glyph = NOTE_GLYPHS[i % NOTE_GLYPHS.length];
+      const main = MULTICOLOR_PALETTE[i % MULTICOLOR_PALETTE.length];
+      const alt = MULTICOLOR_PALETTE[(i + 3) % MULTICOLOR_PALETTE.length];
+      this.texturePool.push(createMulticolorNoteTexture(glyph, main, alt));
+    }
   }
 
   trigger(originPoints = []) {
     this.glitchTimer = this.glitchDuration;
 
-    // Clear old lingering notes if spammed
-    while (this.notes.length > 70) {
+    while (this.notes.length > 75) {
       const old = this.notes.shift();
       this.group.remove(old.sprite);
       old.sprite.material.dispose();
     }
 
-    const burstCount = 54;
+    const burstCount = 58;
     for (let i = 0; i < burstCount; i++) {
-      const tex = this.textures[i % this.textures.length];
+      const tex = this.texturePool[Math.floor(Math.random() * this.texturePool.length)];
       const mat = new THREE.SpriteMaterial({
         map: tex,
         transparent: true,
@@ -98,9 +115,9 @@ class MusicalNoteGlitchSystem {
       });
       const sprite = new THREE.Sprite(mat);
 
-      let ox = (Math.random() - 0.5) * 2.0;
-      let oy = (Math.random() - 0.5) * 1.6;
-      let oz = (Math.random() - 0.5) * 2.0;
+      let ox = (Math.random() - 0.5) * 1.9;
+      let oy = (Math.random() - 0.5) * 1.5;
+      let oz = (Math.random() - 0.5) * 1.9;
       if (originPoints.length > 0) {
         const p = originPoints[Math.floor(Math.random() * originPoints.length)];
         ox = p.x;
@@ -109,10 +126,10 @@ class MusicalNoteGlitchSystem {
       }
 
       sprite.position.set(ox, oy, oz);
-      const baseScale = 0.24 + Math.random() * 0.28;
+      const baseScale = 0.24 + Math.random() * 0.3;
       sprite.scale.set(baseScale, baseScale, 1);
 
-      const speed = 1.4 + Math.random() * 2.6;
+      const speed = 1.3 + Math.random() * 2.5;
       const dir = new THREE.Vector3(ox, oy, oz).normalize();
       if (dir.lengthSq() < 0.01) dir.set(Math.random() - 0.5, 0.5, Math.random() - 0.5).normalize();
 
@@ -120,10 +137,10 @@ class MusicalNoteGlitchSystem {
       this.notes.push({
         sprite,
         vx: dir.x * speed + (Math.random() - 0.5) * 1.6,
-        vy: dir.y * speed + 0.8 + Math.random() * 1.4,
+        vy: dir.y * speed + 0.75 + Math.random() * 1.4,
         vz: dir.z * speed + (Math.random() - 0.5) * 1.6,
         life: 0,
-        maxLife: 0.65 + Math.random() * 0.55,
+        maxLife: 0.65 + Math.random() * 0.6,
         baseScale,
         jitterPhase: Math.random() * Math.PI * 2
       });
@@ -135,14 +152,13 @@ class MusicalNoteGlitchSystem {
       this.glitchTimer = Math.max(0, this.glitchTimer - dt);
       const strength = this.glitchTimer / this.glitchDuration;
       if (targetModelGroup) {
-        // Horizontal glitch-slice shake + brief digital scale twitch
-        const snap = Math.sin(this.glitchTimer * 85) * 0.14 * strength;
+        const snap = Math.sin(this.glitchTimer * 85) * 0.13 * strength;
         targetModelGroup.position.x = snap;
-        targetModelGroup.position.y = (Math.random() - 0.5) * 0.07 * strength;
+        targetModelGroup.position.y = (Math.random() - 0.5) * 0.06 * strength;
         targetModelGroup.scale.set(
-          1 + Math.sin(this.glitchTimer * 120) * 0.1 * strength,
-          1 - Math.cos(this.glitchTimer * 95) * 0.08 * strength,
-          1 + Math.sin(this.glitchTimer * 70) * 0.08 * strength
+          1 + Math.sin(this.glitchTimer * 120) * 0.09 * strength,
+          1 - Math.cos(this.glitchTimer * 95) * 0.07 * strength,
+          1 + Math.sin(this.glitchTimer * 70) * 0.07 * strength
         );
       }
     } else if (targetModelGroup) {
@@ -164,23 +180,22 @@ class MusicalNoteGlitchSystem {
         continue;
       }
 
-      // Glitchy stepped sideways snap + buoyant drift
-      const glitchStep = t < 0.35 ? Math.sin(n.life * 60 + n.jitterPhase) * 0.06 : 0;
+      const glitchStep = t < 0.35 ? Math.sin(n.life * 62 + n.jitterPhase) * 0.055 : 0;
       n.sprite.position.x += n.vx * dt + glitchStep;
       n.sprite.position.y += n.vy * dt;
       n.sprite.position.z += n.vz * dt;
       n.vx *= 0.94;
       n.vz *= 0.94;
 
-      const s = n.baseScale * (t < 0.15 ? t / 0.15 : 1 - (t - 0.15) * 0.65);
+      const s = n.baseScale * (t < 0.15 ? t / 0.15 : 1 - (t - 0.15) * 0.62);
       n.sprite.scale.set(s, s, 1);
-      n.sprite.material.opacity = t < 0.2 ? 1 : Math.max(0, 1 - (t - 0.2) / 0.8);
+      n.sprite.material.opacity = t < 0.22 ? 1 : Math.max(0, 1 - (t - 0.22) / 0.78);
     }
   }
 }
 
 /* =========================================================
-   Shared GLB Loader + Surface Dot Sampler
+   Shared GLB Loader + Multicolor Dot Aura
    ========================================================= */
 const gltfLoader = new GLTFLoader();
 const modelCache = new Map();
@@ -193,7 +208,6 @@ function loadNormalizedGLB(key) {
       meta.url,
       (gltf) => {
         const root = gltf.scene;
-        // Sculta exports Z-up; rotate -90 deg on X to make Y-up in Three.js
         root.rotation.x = -Math.PI / 2;
         root.updateMatrixWorld(true);
 
@@ -201,31 +215,33 @@ function loadNormalizedGLB(key) {
         const center = box.getCenter(new THREE.Vector3());
         const size = box.getSize(new THREE.Vector3());
         const maxDim = Math.max(size.x, size.y, size.z) || 1;
-        const normScale = (2.35 * (meta.scale || 1)) / maxDim;
+        const normScale = (2.4 * (meta.scale || 1)) / maxDim;
 
         const wrapper = new THREE.Group();
         root.position.sub(center);
         wrapper.add(root);
         wrapper.scale.setScalar(normScale);
 
-        // Extract sample vertices for musical-note burst origins & dot aura
         const samplePts = [];
         const auraPositions = [];
+        const auraColors = [];
         wrapper.updateMatrixWorld(true);
         wrapper.traverse((child) => {
           if (child.isMesh && child.geometry?.attributes?.position) {
             const posAttr = child.geometry.attributes.position;
-            const stride = Math.max(1, Math.floor(posAttr.count / 120));
+            const stride = Math.max(1, Math.floor(posAttr.count / 110));
             const v = new THREE.Vector3();
             for (let i = 0; i < posAttr.count; i += stride) {
               v.fromBufferAttribute(posAttr, i).applyMatrix4(child.matrixWorld);
               samplePts.push(v.clone());
               auraPositions.push(v.x, v.y, v.z);
+              const c = hexToRgbObj(pickRandomColor());
+              auraColors.push(c.r / 255, c.g / 255, c.b / 255);
             }
           }
         });
 
-        resolve({ wrapper, samplePts, auraPositions });
+        resolve({ wrapper, samplePts, auraPositions, auraColors });
       },
       undefined,
       (err) => reject(err)
@@ -235,7 +251,7 @@ function loadNormalizedGLB(key) {
   return promise;
 }
 
-function cloneStyledModel(cached, accentHex, secHex) {
+function cloneStyledModel(cached, accentHex, secHex, multicolorAura = true) {
   const clone = cached.wrapper.clone(true);
   const accentColor = new THREE.Color(accentHex);
   const secColor = new THREE.Color(secHex);
@@ -259,17 +275,20 @@ function cloneStyledModel(cached, accentHex, secHex) {
     }
   });
 
-  // Add subtle dot-matrix holographic vertex cloud on top of solid .glb
   if (cached.auraPositions.length > 0) {
     const auraGeo = new THREE.BufferGeometry();
     auraGeo.setAttribute('position', new THREE.Float32BufferAttribute(cached.auraPositions, 3));
+    if (multicolorAura) {
+      auraGeo.setAttribute('color', new THREE.Float32BufferAttribute(cached.auraColors, 3));
+    }
     const auraMat = new THREE.PointsMaterial({
-      color: accentColor,
-      size: 0.048,
+      size: 0.044,
       transparent: true,
       opacity: 0.72,
       blending: THREE.AdditiveBlending,
-      depthWrite: false
+      depthWrite: false,
+      vertexColors: multicolorAura,
+      color: multicolorAura ? 0xffffff : accentColor
     });
     const auraPts = new THREE.Points(auraGeo, auraMat);
     auraPts.name = 'dotAura';
@@ -284,10 +303,6 @@ function recolorModel(modelObj, accentHex, secHex) {
   const accentColor = new THREE.Color(accentHex);
   const secColor = new THREE.Color(secHex);
   modelObj.traverse((child) => {
-    if (child.name === 'dotAura' && child.material) {
-      child.material.color.copy(accentColor);
-      return;
-    }
     if (!child.isMesh || !child.material) return;
     const matName = (child.material.name || '').toLowerCase();
     if (matName.includes('accent')) {
@@ -301,15 +316,15 @@ function recolorModel(modelObj, accentHex, secHex) {
 }
 
 /* =========================================================
-   Hero 3D Stage (Sculta .glb + Musical-Note Glitch Morph)
+   1. Hero 3D (Left side, restrained gentle motion, auto-cycling)
    ========================================================= */
 function initHero3D() {
   const wrap = document.getElementById('hero3dWrap');
   if (!wrap) return null;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(38, wrap.clientWidth / wrap.clientHeight, 0.1, 100);
-  camera.position.set(0, 0.55, 5.2);
+  const camera = new THREE.PerspectiveCamera(36, wrap.clientWidth / wrap.clientHeight, 0.1, 100);
+  camera.position.set(0, 0.5, 5.15);
   camera.lookAt(0, 0, 0);
 
   let renderer;
@@ -324,13 +339,12 @@ function initHero3D() {
   renderer.toneMappingExposure = 1.2;
   wrap.prepend(renderer.domElement);
 
-  // Studio Lighting
-  scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+  scene.add(new THREE.AmbientLight(0xffffff, 0.8));
   const keyLight = new THREE.DirectionalLight(0xffffff, 1.85);
   keyLight.position.set(4, 6, 5);
   scene.add(keyLight);
 
-  const accentLight = new THREE.PointLight(0xff5a1f, 3.5, 14);
+  const accentLight = new THREE.PointLight(0xff5a1f, 3.6, 14);
   accentLight.position.set(-3.2, 2.2, 3.0);
   scene.add(accentLight);
 
@@ -344,41 +358,40 @@ function initHero3D() {
   const modelHolder = new THREE.Group();
   stageGroup.add(modelHolder);
 
-  // Subtle orbital dot ring
+  // Subtle multicolor orbital ring of dots
   const ringPts = [];
-  for (let i = 0; i < 84; i++) {
-    const a = (i / 84) * Math.PI * 2;
-    ringPts.push(Math.cos(a) * 2.15, -1.15, Math.sin(a) * 2.15);
+  const ringCols = [];
+  for (let i = 0; i < 72; i++) {
+    const a = (i / 72) * Math.PI * 2;
+    ringPts.push(Math.cos(a) * 2.1, -1.05, Math.sin(a) * 2.1);
+    const rgb = hexToRgbObj(MULTICOLOR_PALETTE[i % MULTICOLOR_PALETTE.length]);
+    ringCols.push(rgb.r / 255, rgb.g / 255, rgb.b / 255);
   }
   const ringGeo = new THREE.BufferGeometry();
   ringGeo.setAttribute('position', new THREE.Float32BufferAttribute(ringPts, 3));
-  const ringMat = new THREE.PointsMaterial({ color: 0xff5a1f, size: 0.045, transparent: true, opacity: 0.55 });
+  ringGeo.setAttribute('color', new THREE.Float32BufferAttribute(ringCols, 3));
+  const ringMat = new THREE.PointsMaterial({ size: 0.05, transparent: true, opacity: 0.62, vertexColors: true });
   const ringMesh = new THREE.Points(ringGeo, ringMat);
   stageGroup.add(ringMesh);
 
-  const noteGlitch = new MusicalNoteGlitchSystem(stageGroup, globalAccent, globalSecondary);
+  const noteGlitch = new MusicalNoteGlitchSystem(stageGroup);
 
   let currentKey = null;
   let currentModel = null;
   let currentSamplePts = [];
   let swapTimeout = null;
-  let autoTimer = null;
-
   let pointerX = 0;
   let pointerY = 0;
-  let isDragging = false;
-  let dragRotY = 0;
-  let dragRotX = 0;
-  let lastClientX = 0;
-  let lastClientY = 0;
+  let smoothPtrX = 0;
+  let smoothPtrY = 0;
 
-  function triggerCaptionGlitch() {
-    const cap = document.querySelector('.hero-3d-caption');
-    if (!cap) return;
-    cap.classList.remove('is-glitching');
-    void cap.offsetWidth;
-    cap.classList.add('is-glitching');
-    setTimeout(() => cap.classList.remove('is-glitching'), 460);
+  function triggerStickerGlitch() {
+    const sticker = document.getElementById('heroSticker');
+    if (!sticker) return;
+    sticker.classList.remove('is-glitching');
+    void sticker.offsetWidth;
+    sticker.classList.add('is-glitching');
+    setTimeout(() => sticker.classList.remove('is-glitching'), 450);
   }
 
   async function showShape(key, { withGlitch = true } = {}) {
@@ -387,18 +400,12 @@ function initHero3D() {
     currentKey = key;
 
     const meta = SHAPE_META[key];
-    const kickerEl = document.getElementById('heroShapeKicker');
     const titleEl = document.getElementById('heroShapeTitle');
-    if (kickerEl) kickerEl.textContent = meta.kicker;
     if (titleEl) titleEl.textContent = meta.title;
-
-    document.querySelectorAll('#heroMorphPills .morph-pill').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.shape === key);
-    });
 
     if (withGlitch) {
       noteGlitch.trigger(prevPts);
-      triggerCaptionGlitch();
+      triggerStickerGlitch();
     }
 
     try {
@@ -408,66 +415,31 @@ function initHero3D() {
       const swapNow = () => {
         if (currentKey !== key) return;
         if (currentModel) modelHolder.remove(currentModel);
-        currentModel = cloneStyledModel(cached, globalAccent, globalSecondary);
+        currentModel = cloneStyledModel(cached, globalAccent, globalSecondary, true);
         currentModel.rotation.x = meta.rotX || 0.2;
         currentSamplePts = cached.samplePts;
         modelHolder.add(currentModel);
       };
 
       if (swapTimeout) clearTimeout(swapTimeout);
-      if (withGlitch) {
-        swapTimeout = setTimeout(swapNow, 150);
-      } else {
-        swapNow();
-      }
+      if (withGlitch) swapTimeout = setTimeout(swapNow, 150);
+      else swapNow();
     } catch (err) {
-      console.error('Error cargando modelo GLB:', key, err);
+      console.error('Error cargando modelo:', key, err);
     }
   }
 
   function updateColors(accentHex, secHex) {
     accentLight.color.set(accentHex);
     secLight.color.set(secHex);
-    ringMat.color.set(accentHex);
-    noteGlitch.rebuildTextures(accentHex, secHex);
     recolorModel(currentModel, accentHex, secHex);
   }
 
-  function restartAutoCycle() {
-    if (autoTimer) clearInterval(autoTimer);
-    autoTimer = setInterval(() => {
-      if (document.hidden) return;
-      const idx = SHAPE_ORDER.indexOf(currentKey || 'vinyl');
-      showShape(SHAPE_ORDER[(idx + 1) % SHAPE_ORDER.length], { withGlitch: true });
-    }, 5200);
-  }
-
-  document.querySelectorAll('#heroMorphPills .morph-pill').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      showShape(btn.dataset.shape, { withGlitch: true });
-      restartAutoCycle();
-    });
-  });
-
+  // Subtle restrained cursor parallax (model does NOT spin wildly or drag freely)
   window.addEventListener('pointermove', (e) => {
     pointerX = (e.clientX / window.innerWidth) * 2 - 1;
     pointerY = (e.clientY / window.innerHeight) * 2 - 1;
   }, { passive: true });
-
-  wrap.addEventListener('pointerdown', (e) => {
-    isDragging = true;
-    lastClientX = e.clientX;
-    lastClientY = e.clientY;
-  });
-  window.addEventListener('pointerup', () => { isDragging = false; });
-  window.addEventListener('pointermove', (e) => {
-    if (!isDragging) return;
-    dragRotY += (e.clientX - lastClientX) * 0.01;
-    dragRotX += (e.clientY - lastClientY) * 0.006;
-    dragRotX = Math.max(-0.85, Math.min(0.85, dragRotX));
-    lastClientX = e.clientX;
-    lastClientY = e.clientY;
-  });
 
   window.addEventListener('resize', () => {
     if (!wrap.clientWidth || !wrap.clientHeight) return;
@@ -476,10 +448,14 @@ function initHero3D() {
     renderer.setSize(wrap.clientWidth, wrap.clientHeight);
   });
 
-  // Preload all 5 GLB models in background for instant glitch-morphing
   SHAPE_ORDER.forEach((k) => loadNormalizedGLB(k).catch(() => {}));
   showShape('vinyl', { withGlitch: false });
-  restartAutoCycle();
+
+  setInterval(() => {
+    if (document.hidden) return;
+    const idx = SHAPE_ORDER.indexOf(currentKey || 'vinyl');
+    showShape(SHAPE_ORDER[(idx + 1) % SHAPE_ORDER.length], { withGlitch: true });
+  }, 4200);
 
   const clock = new THREE.Clock();
   function animate() {
@@ -490,20 +466,24 @@ function initHero3D() {
 
     noteGlitch.update(dt, modelHolder);
 
-    stageGroup.rotation.y = t * 0.38 + pointerX * 0.45 + dragRotY;
-    stageGroup.rotation.x = pointerY * 0.25 + dragRotX;
-    modelHolder.position.y += Math.sin(t * 1.8) * 0.0025;
-    ringMesh.rotation.y = -t * 0.45;
+    smoothPtrX += (pointerX - smoothPtrX) * 0.06;
+    smoothPtrY += (pointerY - smoothPtrY) * 0.06;
+
+    // Restrained, elegant gentle sway (never spins wildly)
+    stageGroup.rotation.y = Math.sin(t * 0.65) * 0.34 + smoothPtrX * 0.16;
+    stageGroup.rotation.x = Math.cos(t * 0.45) * 0.05 + smoothPtrY * 0.08;
+    modelHolder.position.y = Math.sin(t * 1.5) * 0.06;
+    ringMesh.rotation.y = -t * 0.25;
 
     renderer.render(scene, camera);
   }
   animate();
 
-  return { showShape, updateColors };
+  return { updateColors };
 }
 
 /* =========================================================
-   Rotatable 3D Configurator (Console + Sculta .glb + Note Glitch)
+   2. Hazlo Tuyo — Interactive Venue & Palette Preview
    ========================================================= */
 function initConfigurator3D() {
   const wrap = document.getElementById('config3dWrap');
@@ -511,7 +491,7 @@ function initConfigurator3D() {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(38, wrap.clientWidth / wrap.clientHeight, 0.1, 100);
-  camera.position.set(0, 0.9, 5.8);
+  camera.position.set(0, 0.85, 5.7);
   camera.lookAt(0, 0.1, 0);
 
   let renderer;
@@ -542,7 +522,6 @@ function initConfigurator3D() {
   const rig = new THREE.Group();
   scene.add(rig);
 
-  // RokoPay 3D Stage Pedestal + TV Frame
   const baseGeo = new THREE.CylinderGeometry(1.85, 2.05, 0.14, 48);
   const baseMat = new THREE.MeshStandardMaterial({ color: 0x16161d, roughness: 0.45, metalness: 0.65 });
   const baseMesh = new THREE.Mesh(baseGeo, baseMat);
@@ -569,7 +548,7 @@ function initConfigurator3D() {
   let currentPts = [];
   let currentKey = null;
 
-  const noteGlitch = new MusicalNoteGlitchSystem(rig, activeAccent, activeSec);
+  const noteGlitch = new MusicalNoteGlitchSystem(rig);
 
   async function setVenueShape(key, withGlitch = true) {
     if (!SHAPE_META[key] || key === currentKey) return;
@@ -583,7 +562,7 @@ function initConfigurator3D() {
       const mount = () => {
         if (currentKey !== key) return;
         if (currentModel) modelHolder.remove(currentModel);
-        currentModel = cloneStyledModel(cached, activeAccent, activeSec);
+        currentModel = cloneStyledModel(cached, activeAccent, activeSec, true);
         currentModel.scale.multiplyScalar(0.86);
         currentModel.rotation.x = SHAPE_META[key].rotX || 0.2;
         currentPts = cached.samplePts;
@@ -598,7 +577,7 @@ function initConfigurator3D() {
     const summaryEl = document.getElementById('configSummary');
     const launchBtn = document.getElementById('configLaunchBtn');
     if (summaryEl) {
-      summaryEl.textContent = `Giro: ${selectedVenue} · Tema: ${selectedPresetName} · Dots Reactivos ON`;
+      summaryEl.textContent = `Giro: ${selectedVenue} · Paleta: ${selectedPresetName}`;
     }
     if (launchBtn) {
       launchBtn.href = `/crear?venue=${encodeURIComponent(selectedVenue)}&preset=${encodeURIComponent(selectedPreset)}`;
@@ -632,7 +611,6 @@ function initConfigurator3D() {
       accentLight.color.set(activeAccent);
       secLight.color.set(activeSec);
       frameMat.color.set(activeAccent);
-      noteGlitch.rebuildTextures(activeAccent, activeSec);
       recolorModel(currentModel, activeAccent, activeSec);
       noteGlitch.trigger(currentPts);
 
@@ -641,10 +619,10 @@ function initConfigurator3D() {
     });
   });
 
-  // 360 Drag Rotation
+  // Constrained smooth angle drag
   let dragging = false;
-  let rotY = -0.35;
-  let rotX = 0.08;
+  let rotY = -0.32;
+  let rotX = 0.06;
   let lastX = 0;
   let lastY = 0;
 
@@ -656,9 +634,9 @@ function initConfigurator3D() {
   window.addEventListener('pointerup', () => { dragging = false; });
   window.addEventListener('pointermove', (e) => {
     if (!dragging) return;
-    rotY += (e.clientX - lastX) * 0.01;
-    rotX += (e.clientY - lastY) * 0.006;
-    rotX = Math.max(-0.65, Math.min(0.65, rotX));
+    rotY += (e.clientX - lastX) * 0.008;
+    rotX += (e.clientY - lastY) * 0.005;
+    rotX = Math.max(-0.45, Math.min(0.45, rotX));
     lastX = e.clientX;
     lastY = e.clientY;
   });
@@ -678,11 +656,11 @@ function initConfigurator3D() {
     requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.05);
     if (document.hidden) return;
-    if (!dragging) rotY += 0.0045;
+    if (!dragging) rotY += 0.003;
 
     noteGlitch.update(dt, modelHolder);
-    rig.rotation.y += (rotY - rig.rotation.y) * 0.12;
-    rig.rotation.x += (rotX - rig.rotation.x) * 0.12;
+    rig.rotation.y += (rotY - rig.rotation.y) * 0.1;
+    rig.rotation.x += (rotX - rig.rotation.x) * 0.1;
     renderer.render(scene, camera);
   }
   animate();
@@ -690,7 +668,7 @@ function initConfigurator3D() {
 }
 
 /* =========================================================
-   Pinned Scroll Sequence Controller
+   3. Pinned Scroll Steps
    ========================================================= */
 function initPinnedScroll() {
   const track = document.getElementById('pinnedTrack');
@@ -728,41 +706,7 @@ function initPinnedScroll() {
 }
 
 /* =========================================================
-   Six-Part Teardown Interactive Stack
-   ========================================================= */
-function initTeardown() {
-  const layers = Array.from(document.querySelectorAll('#teardownSvg .td-layer'));
-  const cards = Array.from(document.querySelectorAll('#teardownGrid .teardown-card'));
-  const readout = document.getElementById('teardownReadout');
-  const labels = [
-    '01 · PWA MÓVIL & BUSCADOR YOUTUBE',
-    '02 · MOTOR CODI QR + PUSH (PEY API)',
-    '03 · WEBHOOKS HMAC & IDEMPOTENCIA',
-    '04 · COLA VIP EN TIEMPO REAL (WEBSOCKETS)',
-    '05 · PANTALLA TV & WATCHDOG CONTINUO',
-    '06 · PERSISTENCIA MULTI-SALA (NEON POSTGRESQL)'
-  ];
-
-  function activate(idx) {
-    layers.forEach((l) => l.classList.toggle('is-active', Number(l.dataset.layer) === idx));
-    cards.forEach((c) => c.classList.toggle('is-active', Number(c.dataset.layer) === idx));
-    if (readout && labels[idx]) readout.textContent = `CAPA ACTIVA: ${labels[idx]}`;
-  }
-
-  layers.forEach((l) => {
-    const idx = Number(l.dataset.layer);
-    l.addEventListener('mouseenter', () => activate(idx));
-    l.addEventListener('click', () => activate(idx));
-  });
-  cards.forEach((c) => {
-    const idx = Number(c.dataset.layer);
-    c.addEventListener('mouseenter', () => activate(idx));
-    c.addEventListener('click', () => activate(idx));
-  });
-}
-
-/* =========================================================
-   Cursor-Reactive Dot-Matrix Background Canvas
+   4. Cursor-Reactive Dot-Matrix Background
    ========================================================= */
 function initDotsBg() {
   const canvas = document.getElementById('landingDotsBg');
@@ -812,21 +756,21 @@ function initDotsBg() {
           const dx = x - ptr.x;
           const dy = y - ptr.y;
           const d2 = dx * dx + dy * dy;
-          if (d2 < 26000) {
+          if (d2 < 24000) {
             const d = Math.sqrt(d2);
-            const t = 1 - d / 161;
+            const t = 1 - d / 155;
             const s = t * t * (3 - 2 * t);
-            rad += s * 2.1;
+            rad += s * 2.0;
             mix = s;
             if (d > 0.1) {
-              x += (dx / d) * s * 6;
-              y += (dy / d) * s * 6;
+              x += (dx / d) * s * 5;
+              y += (dy / d) * s * 5;
             }
           }
         }
         ctx.fillStyle = mix > 0.05
-          ? `rgba(${a.r}, ${a.g}, ${a.b}, ${0.15 + mix * 0.78})`
-          : 'rgba(245, 245, 247, 0.14)';
+          ? `rgba(${a.r}, ${a.g}, ${a.b}, ${0.14 + mix * 0.78})`
+          : 'rgba(245, 245, 247, 0.13)';
         ctx.beginPath();
         ctx.arc(x, y, rad, 0, Math.PI * 2);
         ctx.fill();
@@ -855,6 +799,5 @@ document.addEventListener('DOMContentLoaded', () => {
   heroCtrl = initHero3D();
   initConfigurator3D();
   initPinnedScroll();
-  initTeardown();
   loadLiveMetrics();
 });

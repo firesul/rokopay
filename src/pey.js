@@ -356,34 +356,39 @@ class PeyService {
    * Recupera y registra un cobro pagado desde un webhook cuando el servidor se reinició
    * o el pedido ya había sido desalojado de memoria.
    */
-  recoverPaidOrder({ id, type = 'qr', transactionId, amount, metadata }) {
-    if (!id || !metadata || typeof metadata !== 'object') return null;
-    const existing = this.orders.get(id);
+  recoverPaidOrder({ id, orderId, type = 'qr', transactionId, amount, concept, numRef, metadata }) {
+    const resolvedId = id || orderId;
+    const rawMeta = metadata?.externalMetadata && typeof metadata.externalMetadata === 'object'
+      ? metadata.externalMetadata
+      : metadata;
+    if (!resolvedId || !rawMeta || typeof rawMeta !== 'object') return null;
+    const existing = this.orders.get(resolvedId);
     if (existing) {
-      return this.markOrderPaid(id, transactionId || id);
+      return this.markOrderPaid(resolvedId, transactionId || resolvedId);
     }
 
     const parsedAmount = Number(amount);
     const safeAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0.01;
-    const title = String(metadata.title || '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 60);
+    const title = String(rawMeta.title || '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 60);
 
     const order = {
-      id: String(id),
+      id: String(resolvedId),
       type,
       amount: safeAmount,
-      concept: (title ? `RokoPay: ${title}` : 'RokoPay - Recuperado').slice(0, 40),
-      numRef: null,
+      concept: (concept || (title ? `RokoPay: ${title}` : 'RokoPay - Recuperado')).slice(0, 40),
+      numRef: numRef || null,
       status: 'PAID',
-      transactionId: String(transactionId || id),
+      transactionId: String(transactionId || resolvedId),
       paidAt: new Date().toISOString(),
       metadata: {
-        songId: metadata.songId,
-        title: metadata.title,
-        artist: metadata.artist,
-        youtubeId: metadata.youtubeId,
-        coverColor: metadata.coverColor,
-        requestedBy: metadata.requestedBy,
-        priority: metadata.priority === true || metadata.priority === 'true'
+        songId: rawMeta.songId,
+        title: rawMeta.title,
+        artist: rawMeta.artist,
+        youtubeId: rawMeta.youtubeId,
+        coverColor: rawMeta.coverColor,
+        requestedBy: rawMeta.requestedBy,
+        priority: rawMeta.priority === true || rawMeta.priority === 'true',
+        room: rawMeta.room || 'astralx'
       },
       createdAt: Date.now(),
       mode: this.isDemoMode ? 'demo' : 'live',

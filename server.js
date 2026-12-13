@@ -118,12 +118,12 @@ app.post('/api/webhooks/pey', express.raw({ type: 'application/json', limit: '64
       const result =
         peyService.markOrderPaid(codiQrId, payload.transactionId) ||
         peyService.recoverPaidOrder({
-          orderId: codiQrId,
+          id: codiQrId,
           transactionId: payload.transactionId,
           amount: payload.amount,
           concept: payload.concept,
           numRef: payload.numRef,
-          metadata: payload.metadata,
+          metadata: payload.metadata?.externalMetadata || payload.metadata,
           type: 'qr'
         });
 
@@ -135,12 +135,12 @@ app.post('/api/webhooks/pey', express.raw({ type: 'application/json', limit: '64
       const result =
         peyService.markOrderPaid(txId, txId) ||
         peyService.recoverPaidOrder({
-          orderId: txId,
+          id: txId,
           transactionId: txId,
           amount: payload.amount,
           concept: payload.concept,
           numRef: payload.numRef,
-          metadata: payload.metadata,
+          metadata: payload.metadata?.externalMetadata || payload.metadata,
           type: 'pn'
         });
 
