@@ -330,32 +330,6 @@ if (customArtistEl) {
   });
 }
 
-const customOrderDetailsEl = document.getElementById('customOrderDetails');
-if (customOrderDetailsEl) {
-  const summaryEl = customOrderDetailsEl.querySelector('summary');
-  let liquidAnimLock = false;
-  summaryEl?.addEventListener('click', (e) => {
-    e.preventDefault();
-    if (liquidAnimLock) return;
-    if (customOrderDetailsEl.open) {
-      liquidAnimLock = true;
-      customOrderDetailsEl.classList.remove('is-opening');
-      customOrderDetailsEl.classList.add('is-closing');
-      setTimeout(() => {
-        customOrderDetailsEl.open = false;
-        customOrderDetailsEl.classList.remove('is-closing');
-        liquidAnimLock = false;
-      }, 280);
-    } else {
-      customOrderDetailsEl.open = true;
-      customOrderDetailsEl.classList.remove('is-closing', 'is-opening');
-      void customOrderDetailsEl.offsetWidth;
-      customOrderDetailsEl.classList.add('is-opening');
-      setTimeout(() => customOrderDetailsEl.classList.remove('is-opening'), 520);
-    }
-  });
-}
-
 if (customOrderBtn) {
   customOrderBtn.addEventListener('click', async () => {
     const customTitle = (customTitleEl?.value || '').trim();
