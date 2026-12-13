@@ -727,8 +727,8 @@
       reader.onload = () => {
         const img = new Image();
         img.onload = () => {
-          const maxW = 260;
-          const maxH = 100;
+          const maxW = 480;
+          const maxH = 220;
           const scale = Math.min(1, maxW / (img.width || maxW), maxH / (img.height || maxH));
           const w = Math.max(1, Math.round((img.width || maxW) * scale));
           const h = Math.max(1, Math.round((img.height || maxH) * scale));
