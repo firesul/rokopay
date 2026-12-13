@@ -598,7 +598,11 @@
           headers,
           body: JSON.stringify({ theme: activeTheme })
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401 && (data.code === 'SESSION_EXPIRED' || data.code === 'SESSION_REPLACED')) {
+          sessionStorage.removeItem('rokopay_admin_token_' + currentSlug);
+          sessionStorage.removeItem('rokopay_admin_sid_' + currentSlug);
+        }
         if (!res.ok) {
           throw new Error(data.error || 'No se pudo guardar el tema');
         }

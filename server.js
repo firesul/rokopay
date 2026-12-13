@@ -23,7 +23,7 @@ const subscribedRooms = new Set();
 // Seguridad: protección contra fuerza bruta en PIN, sesión única de admin por sala y límite de creación de salas
 const PIN_MAX_FAILS = 5;
 const PIN_LOCK_MS = 15 * 60 * 1000; // 15 min
-const ADMIN_SESSION_TTL_MS = 4 * 60 * 60 * 1000; // 4 horas
+const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas (turno completo)
 const ROOM_CREATE_MAX_HOUR = 3;
 const ROOM_CREATE_MAX_DAY = 8;
 
@@ -500,22 +500,27 @@ async function authorizeAdmin(req, res, { allowPinDirect = false } = {}) {
 
   // 1. Validar token de sesión única si se envía
   const token = sanitizeText(req.headers['x-admin-token'], 128);
+  const directPin = sanitizeText(req.headers['x-admin-pin'] || req.body?.pin, 16);
   if (token) {
     const active = activeAdminSessions.get(slug);
-    if (!active || Date.now() - active.lastSeenAt > ADMIN_SESSION_TTL_MS) {
-      activeAdminSessions.delete(slug);
-      res.status(401).json({ error: 'Sesión expirada. Vuelve a ingresar tu PIN.', code: 'SESSION_EXPIRED' });
-      return null;
+    if (active && Date.now() - active.lastSeenAt <= ADMIN_SESSION_TTL_MS && safeEqualString(token, active.token)) {
+      active.lastSeenAt = Date.now();
+      return room;
     }
-    if (!safeEqualString(token, active.token)) {
+    if (active && Date.now() - active.lastSeenAt > ADMIN_SESSION_TTL_MS) {
+      activeAdminSessions.delete(slug);
+    }
+    // Si se permite PIN directo (ej. tecla E en /screen) y el usuario escribió su PIN, continuar a validar el PIN en lugar de bloquear por token viejo
+    if (!(allowPinDirect && directPin)) {
+      const expired = !active || Date.now() - active.lastSeenAt > ADMIN_SESSION_TTL_MS;
       res.status(401).json({
-        error: 'Tu sesión se cerró porque el panel se abrió en otro dispositivo.',
-        code: 'SESSION_REPLACED'
+        error: expired
+          ? 'Sesión expirada. Vuelve a ingresar tu PIN.'
+          : 'Tu sesión se cerró porque el panel se abrió en otro dispositivo.',
+        code: expired ? 'SESSION_EXPIRED' : 'SESSION_REPLACED'
       });
       return null;
     }
-    active.lastSeenAt = Date.now();
-    return room;
   }
 
   // 2. Para acciones rápidas (ej. tecla E fuera del panel) permitir PIN protegido contra fuerza bruta
@@ -525,8 +530,7 @@ async function authorizeAdmin(req, res, { allowPinDirect = false } = {}) {
       res.status(429).json({ error: lock.message, retryAfterSec: lock.retryAfterSec });
       return null;
     }
-    const pin = sanitizeText(req.headers['x-admin-pin'] || req.body?.pin, 16);
-    if (!pin || !safeEqualString(pin, room.adminPin)) {
+    if (!directPin || !safeEqualString(directPin, room.adminPin)) {
       const fail = await registerPinFailure(ip, slug);
       res.status(fail.status).json({ error: fail.message });
       return null;
