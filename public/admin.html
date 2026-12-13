@@ -356,11 +356,11 @@
       document.getElementById('invTotal').textContent = `$${total.toFixed(2)} MXN`;
       document.getElementById('invRfc').value = o.rfcReceptor || 'XAXX010101000';
       document.getElementById('invRazon').value = o.razonSocial || 'PÚBLICO EN GENERAL';
-      invModal.classList.add('is-open');
+      invModal.classList.add('open');
     };
 
-    document.getElementById('closeInvBtn')?.addEventListener('click', () => invModal?.classList.remove('is-open'));
-    invModal?.addEventListener('click', (e) => { if (e.target === invModal) invModal.classList.remove('is-open'); });
+    document.getElementById('closeInvBtn')?.addEventListener('click', () => invModal?.classList.remove('open'));
+    invModal?.addEventListener('click', (e) => { if (e.target === invModal) invModal.classList.remove('open'); });
     document.getElementById('printInvBtn')?.addEventListener('click', () => window.print());
 
     document.getElementById('fiscalForm')?.addEventListener('submit', async (e) => {
@@ -377,7 +377,7 @@
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         showToast('Datos fiscales guardados en comprobante', 'success');
-        invModal.classList.remove('is-open');
+        invModal.classList.remove('open');
         loadDashboard();
       } else {
         showToast(data.error || 'RFC inválido', 'error');
@@ -512,11 +512,11 @@
       document.getElementById('invTotal').textContent = `$${total.toFixed(2)} MXN`;
       document.getElementById('invRfc').value = o.rfcReceptor || 'XAXX010101000';
       document.getElementById('invRazon').value = o.razonSocial || 'PÚBLICO EN GENERAL';
-      invModal.classList.add('is-open');
+      invModal.classList.add('open');
     };
 
-    document.getElementById('closeInvBtn')?.addEventListener('click', () => invModal?.classList.remove('is-open'));
-    invModal?.addEventListener('click', (e) => { if (e.target === invModal) invModal.classList.remove('is-open'); });
+    document.getElementById('closeInvBtn')?.addEventListener('click', () => invModal?.classList.remove('open'));
+    invModal?.addEventListener('click', (e) => { if (e.target === invModal) invModal.classList.remove('open'); });
     document.getElementById('printInvBtn')?.addEventListener('click', () => window.print());
 
     document.getElementById('fiscalForm')?.addEventListener('submit', async (e) => {
@@ -533,7 +533,7 @@
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         showToast('Datos fiscales guardados en comprobante', 'success');
-        invModal.classList.remove('is-open');
+        invModal.classList.remove('open');
         loadDashboard();
       } else {
         showToast(data.error || 'RFC inválido', 'error');

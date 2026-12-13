@@ -289,6 +289,14 @@ function collectVideoRenderers(node, out = []) {
   return out;
 }
 
+function parseDurationSec(durStr) {
+  const parts = String(durStr || '').trim().split(':').map(Number);
+  if (parts.some((n) => !Number.isFinite(n))) return 0;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return 0;
+}
+
 function scoreMusicResult(item, queryLower, originalIndex) {
   const titleLower = item.title.toLowerCase();
   const artistLower = item.artist.toLowerCase();
@@ -296,23 +304,47 @@ function scoreMusicResult(item, queryLower, originalIndex) {
 
   const isOfficialChannel =
     artistLower.endsWith(' - topic') ||
+    artistLower.endsWith(' - tema') ||
     artistLower.includes('vevo') ||
+    artistLower.includes('records') ||
+    artistLower.includes('music') ||
     artistLower.includes('official') ||
     artistLower.includes('oficial');
 
-  if (isOfficialChannel) score += 18;
+  if (isOfficialChannel) score += 20;
 
   if (
     titleLower.includes('official video') ||
     titleLower.includes('video oficial') ||
     titleLower.includes('official audio') ||
     titleLower.includes('audio oficial') ||
-    titleLower.includes('official music video')
+    titleLower.includes('official music video') ||
+    titleLower.includes('mtv unplugged') ||
+    titleLower.includes('letra') ||
+    titleLower.includes('lyrics')
   ) {
     score += 14;
   }
 
+  // Duración típica de canción (1:00 - 8:30 min) vs videos largos / vlogs / podcasts
+  const sec = parseDurationSec(item.duration);
+  if (sec >= 60 && sec <= 510) score += 8;
+  else if (sec > 720) score -= 24;
+
   const isAlbumCoverAudio = titleLower.includes('cover audio') && isOfficialChannel;
+
+  const nonMusicTerms = [
+    'cosas cotidianas', 'vlog', 'podcast', 'entrevista', 'interview',
+    'storytime', 'rutina', 'routine', 'haul', 'unboxing', 'review',
+    'gameplay', 'noticias', 'documental', 'sketch', 'comedia',
+    'capitulo', 'capítulo', 'episodio', 'trailer', 'tráiler', 'resumen',
+    'challenge', 'reto ', 'broma', 'prank', 'reaccionando'
+  ];
+  for (const term of nonMusicTerms) {
+    if (titleLower.includes(term) && !queryLower.includes(term)) {
+      score -= 36;
+    }
+  }
 
   const unwantedTerms = [
     { term: 'karaoke', penalty: 30 },
@@ -393,7 +425,11 @@ async function searchYouTube(query, depth = 0) {
     searchCache.delete(cacheKey);
   }
 
-  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+  const wordCount = q.split(/\s+/).filter(Boolean).length;
+  const hasMusicHint = /\b(musica|música|cancion|canción|song|audio|video|letra|lyrics|remix|live|en vivo|ft|feat|unplugged)\b/i.test(q);
+  const ytQuery = wordCount <= 2 && !hasMusicHint ? `${q} musica` : q;
+
+  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(ytQuery)}`;
   const res = await fetch(url, {
     signal: AbortSignal.timeout(YT_SEARCH_TIMEOUT_MS),
     headers: {
