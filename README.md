@@ -85,34 +85,74 @@ Cada negocio crea su propia sala independiente (`/s/<slug>`) en segundos: sus cl
 - **Facturas que se Concilian Solas (Idea Hackatón México):**
   - Al recibirse el webhook firmado de Pey, el servidor genera automáticamente un **folio fiscal (`RP-YYYYMMDD-XXXXXX`)**, marca la orden como **`CONCILIADA`** en Neon PostgreSQL y calcula **Subtotal + IVA (16%)**.
   - Desde `/admin`, el dueño puede capturar RFC / Razón Social, abrir el **comprobante imprimible / PDF** y descargar el **corte conciliado en `.csv`**.
-- **Estudio Visual en Vivo (Tecla `E`):** Al presionar **`E`** (o el botón `Estilo`) en cualquier sala, el dueño cambia entre **8 paletas** o colores propios y fondo de *dots* reactivo; al guardar con su PIN, se guarda en Neon y se actualiza al instante por WebSocket en la TV y todos los celulares de la sala.
+- **Estudio Visual en Vivo (Tecla `E`) + Marca de Agua en TV:** Al presionar **`E`** (o el botón `Estilo`) en cualquier sala, el dueño cambia entre **8 paletas** o colores propios, fondos interactivos (*dots* reactivos, **notas musicales**, **vinilos giratorios al clic**, matriz con pulso) y configura la **marca de agua en Pantalla TV** (nombre del local/dueño por defecto, **logo propio sin fondo** o desactivada). Al guardar con su PIN, se persiste en Neon y se sincroniza al instante por WebSocket en la TV y todos los celulares.
 - **Seguridad Reforzada:**
   - **Sesión única de administrador por sala:** Al abrir `/admin` en un nuevo dispositivo, la sesión anterior se revoca al instante por WebSocket.
   - **Protección anti-fuerza bruta en PIN:** Comparación en tiempo constante (`timingSafeEqual`), retraso anti-script y bloqueo automático de 15 min (`HTTP 429`) tras 5 intentos fallidos.
+  - **Validación binaria de archivos (*magic bytes*):** Al subir un logo personalizado para la marca de agua, tanto el navegador como el servidor verifican la firma binaria real de imágenes (PNG, JPEG, WebP) para bloquear archivos renombrados o maliciosos.
   - **Rate-limit de creación de salas:** Máximo 3 salas/hora y 8 cada 24h por IP (`HTTP 429`).
   - **Webhooks seguros e idempotentes:** Verificación criptográfica `standardwebhooks` + deduplicación doble (`webhook-id` + `transactionId`) + recuperación automática de sala desde `externalMetadata`.
-- **Landing Page Interactiva (`/`):** Modelos 3D `.glb` generados con **Sculta**, renderizados con **Three.js (WebGL)** y transición *glitch* de notas musicales multicolor, animaciones **GSAP 3.12.5 + ScrollTrigger**, navegación magnética y vista previa aislada de temas.
+- **Landing Page Interactiva (`/`) & Transiciones:** Modelos 3D `.glb` generados con **Sculta**, renderizados con **Three.js (WebGL)** y transición *glitch* de notas musicales multicolor, animaciones **GSAP 3.12.5 + ScrollTrigger**, transición animada **`RokoPay × CoDi`** entre vistas y vista previa aislada de temas.
 
 ---
 
 ## Arquitectura del Sistema
 
-```text
-[Landing 3D (/)]   [Cliente PWA (/s/:slug)]   [Pantalla TV (/s/:slug/screen)]   [Panel Dueño (/s/:slug/admin)]
-                          │                                ▲                                 ▲
-                          │ 1. Busca canción / link        │ 5. Broadcast WS por sala        │ 6. KPIs, Facturas
-                          │ 2. POST /api/codi/qr o /pn     │    (cola, canción, tema E)      │    auto-conciliadas & CSV
-                          ▼                                │                                 │
-              ┌────────────────────────────────────────────┴─────────────────────────────────┘
-              │                 [Backend Node.js + Express + ws (RoomManager)]
-              │  • Aislamiento estricto por room_slug      • Sesión única admin + Rate-limits
-              │  • Verificación HMAC (standardwebhooks)    • Conciliación automática (folio + IVA)
-              └───────────────┬──────────────────────────────────────────┬───────────────────────
-                              │ 3. Cobro CoDi QR / Push                  │ 4. Persistencia SQL
-                              ▼                                          ▼
-                   [API de Pey (api.pey.mx)]                  [Neon PostgreSQL (SSL)]
-                   Webhook: codi.*.payment_received           Tablas: rooms (JSONB theme)
-                                                                      orders (folio, reconciled, RFC)
+```mermaid
+flowchart TB
+  subgraph Clientes["Clientes en Tiempo Real (Navegador / PWA)"]
+    direction LR
+    L["Landing 3D<br/>/ (Three.js + GSAP)"]
+    M["Consola Cliente<br/>/s/:slug"]
+    TV["Pantalla TV 16:9<br/>/s/:slug/screen"]
+    AD["Panel Dueño<br/>/s/:slug/admin"]
+  end
+
+  subgraph Backend["Backend Node.js + Express + WebSockets"]
+    API["REST API + Seguridad<br/>Rate-limits · PIN timingSafeEqual<br/>Sesión única · Magic Bytes"]
+    RM["RoomManager Multi-Sala<br/>Cola Normal/VIP · Watchdog<br/>Broadcast WS aislado por slug"]
+    WH["Webhook Verifier<br/>standardwebhooks HMAC<br/>Deduplicación + Conciliación"]
+  end
+
+  subgraph Externos["Servicios Externos y Persistencia"]
+    direction LR
+    PEY["API de Pey · CoDi Banxico<br/>QR + Push 10 dígitos"]
+    YT["YouTube Search & IFrame<br/>Links directos / Spotify"]
+    DB[("Neon PostgreSQL (SSL)<br/>rooms (JSONB theme)<br/>orders (folio, IVA, RFC)")]
+  end
+
+  M -- "1. Busca canción / enlace" --> API
+  API --> YT
+  M -- "2. POST /api/codi/qr o /pn" --> API
+  API -- "3. Crea cobro CoDi (0% comisión)" --> PEY
+  PEY -. "4. Webhook firmado<br/>payment_received" .-> WH
+  WH -- "5. Guarda folio + IVA 16%<br/>(CONCILIADA)" --> DB
+  WH -- "6. Encola canción en sala" --> RM
+  RM == "7. WebSocket en vivo<br/>(cola, video, tema E, logo)" ==> TV
+  RM == "Sincronía en vivo" ==> M
+  RM == "KPIs + Facturas + CSV" ==> AD
+  API <--> DB
+```
+
+### Flujo de Pago CoDi y Conciliación Automática
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Cliente (/s/:slug)
+  participant S as Backend RokoPay
+  participant P as API Pey (CoDi)
+  participant DB as Neon PostgreSQL
+  participant TV as Pantalla TV (/screen)
+
+  C->>S: Pide canción (Normal o VIP) + QR / Push 10 dígitos
+  S->>P: POST /codi/qr o /codi/pn (externalMetadata: slug)
+  P-->>C: QR Banxico o Notificación Push bancaria
+  C->>P: Aprueba pago en app bancaria ($0 comisión)
+  P->>S: POST /api/webhooks/pey (firma standardwebhooks)
+  S->>DB: Registra orden CONCILIADA + folio RP-YYYYMMDD-XXXXXX + IVA 16%
+  S-->>TV: WebSocket broadcast -> reproduce canción automáticamente
+  S-->>C: WebSocket broadcast -> "Pago CoDi confirmado"
 ```
 
 | Endpoint / Integración | Función |
@@ -154,7 +194,8 @@ rokopay/
 │   ├── screen.html & screen.js# Pantalla TV 16:9, YouTube IFrame API, watchdog y QR dinámico
 │   ├── crear.html            # Creador de nuevas salas SaaS (Normal y VIP desde $0.01 MXN)
 │   ├── admin.html            # Panel del dueño: sesión única, KPIs, facturas auto-conciliadas y CSV
-│   ├── theme-engine.js       # Motor de dots reactivos y Estudio Visual sincronizado (Tecla E)
+│   ├── theme-engine.js       # Motor visual (dots/notas/vinilos), Estudio Visual (Tecla E) y marca de agua/logo
+│   ├── transitions.js        # Transición animada RokoPay × CoDi entre vistas
 │   ├── styles.css            # Sistema visual unificado, logo animado con vinil y tipografía Silkscreen
 │   ├── manifest.json         # Manifiesto PWA instalable
 │   ├── models/*.glb          # 5 modelos 3D watertight generados con Sculta-3D
