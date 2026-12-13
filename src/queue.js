@@ -38,12 +38,37 @@ const ALLOWED_BG_STYLES = new Set([
 const ALLOWED_DOT_DENSITY = new Set(['subtle', 'normal', 'vivid']);
 const ALLOWED_WATERMARK_MODES = new Set(['name', 'logo', 'none']);
 
+function hasValidImageMagicBytes(mime, buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return false;
+  if (mime === 'png') {
+    return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47
+      && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a;
+  }
+  if (mime === 'jpeg' || mime === 'jpg') {
+    return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (mime === 'webp') {
+    return buf.subarray(0, 4).toString('ascii') === 'RIFF'
+      && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+  }
+  return false;
+}
+
 function normalizeWatermarkLogo(raw) {
   if (typeof raw !== 'string') return '';
   const trimmed = raw.trim();
   if (!trimmed) return '';
-  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed) && trimmed.length <= 160000) {
-    return trimmed;
+  const dataMatch = trimmed.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (dataMatch && trimmed.length <= 160000) {
+    try {
+      const buf = Buffer.from(dataMatch[2], 'base64');
+      if (hasValidImageMagicBytes(dataMatch[1], buf)) {
+        return trimmed;
+      }
+    } catch {
+      return '';
+    }
+    return '';
   }
   if (/^https?:\/\/\S+$/i.test(trimmed) && trimmed.length <= 512) {
     return trimmed;
