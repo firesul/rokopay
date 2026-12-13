@@ -1867,3 +1867,136 @@ body {
 .lp-brand:hover .rp-vinyl-o svg {
   animation-duration: 1.4s;
 }
+
+
+/* ==========================================================================
+   Mobile Viewport Lock & Clean Responsive Overrides (Zero horizontal scroll)
+   ========================================================================== */
+html, body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.lp-hero,
+.lp-section,
+.pinned-wrapper,
+.lp-footer {
+  max-width: min(1240px, 100vw);
+}
+
+.lp-hero {
+  max-width: min(1320px, 100vw);
+}
+
+.hero-3d-stage {
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.hero-copy-col,
+.lp-nav-inner,
+.showcase-card,
+.pinned-sticky,
+.codi-spotlight,
+.config-shell,
+.preview-sandbox {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 768px) {
+  .lp-desktop-only {
+    display: none !important;
+  }
+
+  .lp-nav-inner {
+    padding: 11px 16px;
+  }
+
+  .lp-brand {
+    font-size: 1rem;
+  }
+
+  .lp-btn {
+    padding: 9px 14px;
+    font-size: 0.84rem;
+  }
+
+  .lp-hero {
+    padding: 18px 16px 44px;
+    gap: 18px;
+  }
+
+  .hero-3d-stage {
+    height: 300px;
+  }
+
+  .hero-3d-stage::before {
+    width: 240px;
+    height: 240px;
+  }
+
+  .lp-hero-title {
+    font-size: clamp(1.9rem, 8.2vw, 2.55rem);
+    line-height: 1.04;
+    word-break: break-word;
+  }
+
+  .lp-hero-copy {
+    font-size: 0.94rem;
+  }
+
+  .lp-hero-actions {
+    width: 100%;
+  }
+
+  .lp-hero-actions .lp-btn {
+    flex: 1 1 auto;
+  }
+
+  .lp-section {
+    padding: 52px 16px;
+  }
+
+  .pinned-wrapper {
+    padding: 20px 16px 52px;
+  }
+
+  .pinned-sticky {
+    padding: 18px 14px;
+    gap: 20px;
+  }
+
+  .scroll-stage-visual {
+    padding: 16px 12px;
+    min-height: 340px;
+  }
+
+  .anim-stage {
+    gap: 14px;
+  }
+
+  .anim-phone,
+  .search-phone,
+  .pay-phone {
+    width: 100%;
+    max-width: 230px;
+  }
+
+  .showcase-duo {
+    grid-template-columns: 1fr;
+  }
+
+  .codi-spotlight {
+    padding: 20px 16px;
+    gap: 20px;
+  }
+
+  .config-shell {
+    padding: 16px 14px;
+  }
+
+  .config-palette-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
