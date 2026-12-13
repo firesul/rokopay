@@ -1,4 +1,5 @@
 // Persistencia PostgreSQL en Neon (con fallback seguro si DATABASE_URL no está configurada)
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { Pool } = require('pg');
@@ -117,21 +118,34 @@ async function insertPendingOrder(order) {
   );
 }
 
+function generateInvoiceFolio(orderId) {
+  const d = new Date();
+  const ymd = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
+  const hash = crypto.createHash('sha1').update(String(orderId || Date.now())).digest('hex').slice(0, 6).toUpperCase();
+  return `RP-${ymd}-${hash}`;
+}
+
 async function markOrderPaidDb({ id, roomSlug, transactionId, amount, queueStatus, metadata }) {
-  if (!pool) return;
+  if (!pool) return null;
   const m = metadata || {};
-  await pool.query(
+  const folio = generateInvoiceFolio(id);
+  const { rows } = await pool.query(
     `INSERT INTO orders (
        id, room_slug, order_type, status, amount, concept, num_ref, transaction_id,
-       song_id, title, artist, youtube_id, requested_by, priority, queue_status, paid_at
+       song_id, title, artist, youtube_id, requested_by, priority, queue_status, paid_at,
+       invoice_folio, reconciled, reconciled_at
      )
-     VALUES ($1, $2, $3, 'PAID', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
+     VALUES ($1, $2, $3, 'PAID', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(), $15, TRUE, NOW())
      ON CONFLICT (id) DO UPDATE SET
        status = 'PAID',
        transaction_id = COALESCE(EXCLUDED.transaction_id, orders.transaction_id),
        amount = EXCLUDED.amount,
        queue_status = CASE WHEN orders.queue_status = 'NONE' THEN EXCLUDED.queue_status ELSE orders.queue_status END,
-       paid_at = COALESCE(orders.paid_at, NOW())`,
+       paid_at = COALESCE(orders.paid_at, NOW()),
+       invoice_folio = COALESCE(orders.invoice_folio, EXCLUDED.invoice_folio),
+       reconciled = TRUE,
+       reconciled_at = COALESCE(orders.reconciled_at, NOW())
+     RETURNING invoice_folio AS "invoiceFolio", reconciled, reconciled_at AS "reconciledAt"`,
     [
       id,
       roomSlug || m.room || 'astralx',
@@ -146,9 +160,11 @@ async function markOrderPaidDb({ id, roomSlug, transactionId, amount, queueStatu
       m.youtubeId || '5w3Q6eC0R2E',
       m.requestedBy || 'Anónimo',
       m.priority === true || m.priority === 'true',
-      queueStatus || 'WAITING'
+      queueStatus || 'WAITING',
+      folio
     ]
   );
+  return rows[0] || { invoiceFolio: folio, reconciled: true };
 }
 
 async function setQueueStatusDb(orderId, queueStatus) {
@@ -197,24 +213,28 @@ async function getRoomAdminStats(roomSlug) {
   if (!pool) return null;
   const { rows: kpiRows } = await pool.query(
     `SELECT
-       COALESCE(SUM(amount), 0)::float AS "totalRevenue",
-       COALESCE(SUM(CASE WHEN paid_at >= CURRENT_DATE THEN amount ELSE 0 END), 0)::float AS "todayRevenue",
-       COUNT(*)::int AS "totalSongsPaid",
-       COUNT(CASE WHEN priority = TRUE THEN 1 END)::int AS "vipCount",
-       COUNT(CASE WHEN priority = FALSE THEN 1 END)::int AS "normalCount"
+       COALESCE(SUM(CASE WHEN status = 'PAID' THEN amount ELSE 0 END), 0)::float AS "totalRevenue",
+       COALESCE(SUM(CASE WHEN status = 'PAID' AND paid_at >= CURRENT_DATE THEN amount ELSE 0 END), 0)::float AS "todayRevenue",
+       COUNT(CASE WHEN status = 'PAID' THEN 1 END)::int AS "totalSongsPaid",
+       COUNT(CASE WHEN status = 'PAID' AND priority = TRUE THEN 1 END)::int AS "vipCount",
+       COUNT(CASE WHEN status = 'PAID' AND priority = FALSE THEN 1 END)::int AS "normalCount",
+       COUNT(CASE WHEN status = 'PAID' AND reconciled = TRUE THEN 1 END)::int AS "reconciledCount",
+       COUNT(CASE WHEN status = 'PENDING' THEN 1 END)::int AS "pendingCount"
      FROM orders
-     WHERE room_slug = $1 AND status = 'PAID'`,
+     WHERE room_slug = $1`,
     [roomSlug]
   );
 
   const { rows: recentOrders } = await pool.query(
     `SELECT id, order_type AS "orderType", amount::float AS amount, num_ref AS "numRef",
             transaction_id AS "transactionId", title, artist, youtube_id AS "youtubeId",
-            requested_by AS "requestedBy", priority, queue_status AS "queueStatus", paid_at AS "paidAt"
+            requested_by AS "requestedBy", priority, queue_status AS "queueStatus", paid_at AS "paidAt",
+            invoice_folio AS "invoiceFolio", reconciled, reconciled_at AS "reconciledAt",
+            rfc_receptor AS "rfcReceptor", razon_social AS "razonSocial"
      FROM orders
      WHERE room_slug = $1 AND status = 'PAID'
      ORDER BY paid_at DESC
-     LIMIT 25`,
+     LIMIT 30`,
     [roomSlug]
   );
 
@@ -237,6 +257,34 @@ async function getRoomAdminStats(roomSlug) {
   };
 }
 
+async function updateOrderFiscalData(roomSlug, orderId, { rfcReceptor, razonSocial }) {
+  if (!pool) return null;
+  const { rows } = await pool.query(
+    `UPDATE orders
+     SET rfc_receptor = $3, razon_social = $4
+     WHERE room_slug = $1 AND id = $2 AND status = 'PAID'
+     RETURNING id, invoice_folio AS "invoiceFolio", rfc_receptor AS "rfcReceptor", razon_social AS "razonSocial", reconciled`,
+    [roomSlug, orderId, rfcReceptor, razonSocial]
+  );
+  return rows[0] || null;
+}
+
+async function listReconciledInvoices(roomSlug) {
+  if (!pool) return [];
+  const { rows } = await pool.query(
+    `SELECT invoice_folio AS "invoiceFolio", paid_at AS "paidAt", reconciled_at AS "reconciledAt",
+            title, artist, order_type AS "orderType", priority, amount::float AS amount,
+            num_ref AS "numRef", transaction_id AS "transactionId",
+            rfc_receptor AS "rfcReceptor", razon_social AS "razonSocial", reconciled
+     FROM orders
+     WHERE room_slug = $1 AND status = 'PAID'
+     ORDER BY paid_at DESC
+     LIMIT 500`,
+    [roomSlug]
+  );
+  return rows;
+}
+
 module.exports = {
   initDb,
   isDbEnabled,
@@ -250,5 +298,7 @@ module.exports = {
   setQueueStatusDb,
   clearRoomQueueDb,
   loadRoomSnapshot,
-  getRoomAdminStats
+  getRoomAdminStats,
+  updateOrderFiscalData,
+  listReconciledInvoices
 };

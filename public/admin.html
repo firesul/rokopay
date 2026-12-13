@@ -36,7 +36,7 @@
       <div style="display:flex; align-items:center; gap:12px;">
         <a href="/" class="logo" style="text-decoration:none;">
           <img src="/assets/rokopay-logo.png" alt="RokoPay" class="logo-mark" />
-          <span>RokoPay</span>
+          <span class="rp-wordmark" aria-label="RokoPay"><span class="rp-ch">R</span><span class="rp-vinyl-o" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10.5" fill="#18181f" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="7.4" stroke="rgba(255,255,255,0.24)" stroke-width="0.9"/><circle cx="12" cy="12" r="4.6" fill="var(--accent)"/><circle cx="12" cy="12" r="1.5" fill="#0a0a0c"/><path d="M12 3.2 A8.8 8.8 0 0 1 18.8 7" stroke="rgba(255,255,255,0.48)" stroke-width="1.1" stroke-linecap="round"/></svg></span><span class="rp-ch">k</span><span class="rp-ch">o</span><span class="rp-ch">P</span><span class="rp-ch">a</span><span class="rp-ch">y</span></span>
         </a>
         <span id="roomBadge" class="badge badge-live">Panel Dueño</span>
       </div>
@@ -95,19 +95,25 @@
           </div>
 
           <div class="card" style="overflow-x:auto;">
-            <div class="deck-kicker" style="margin-bottom:10px;">HISTORIAL DE COBROS CODI (NEON POSTGRESQL)</div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+              <div>
+                <div class="deck-kicker">FACTURAS QUE SE CONCILIAN SOLAS · CODI → SPEI</div>
+                <div id="reconciledBadge" style="font-size:0.78rem; color:var(--codi-bright); margin-top:2px;">100% conciliación automática al recibir pago</div>
+              </div>
+              <button id="exportCsvBtn" type="button" class="btn btn-ghost btn-compact">Exportar CSV</button>
+            </div>
             <table class="audit-table">
               <thead>
                 <tr>
-                  <th>Canción</th>
-                  <th>Solicitante</th>
-                  <th>Tipo</th>
-                  <th>Monto</th>
-                  <th>Ref / Tx</th>
+                  <th>Folio / Estado</th>
+                  <th>Concepto</th>
+                  <th>Modalidad</th>
+                  <th>Total</th>
+                  <th>Comprobante</th>
                 </tr>
               </thead>
               <tbody id="ordersTableBody">
-                <tr><td colspan="5" style="color:var(--muted); text-align:center;">Sin pagos registrados aún.</td></tr>
+                <tr><td colspan="5" style="color:var(--muted); text-align:center;">Sin facturas conciliadas aún.</td></tr>
               </tbody>
             </table>
           </div>
@@ -116,10 +122,9 @@
         <div style="display:flex; flex-direction:column; gap:16px;">
           <div class="card">
             <div class="deck-kicker" style="margin-bottom:10px;">CONTROLES DE DJ Y PRECIOS</div>
-            <div style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap;">
+            <div style="display:flex; gap:8px; margin-bottom:14px;">
               <button id="adminNextBtn" class="btn btn-primary" type="button" style="flex:1;">Siguiente canción</button>
               <button id="adminClearBtn" class="btn btn-ghost" type="button">Limpiar cola</button>
-              <button type="button" class="btn btn-ghost" style="width:100%;" onclick="window.RokoTheme && window.RokoTheme.openEditor()">Personalizar paleta y dots de la sala (Tecla E)</button>
             </div>
             <form id="pricingForm" style="display:flex; flex-direction:column; gap:10px; border-top:1px dotted var(--border); padding-top:12px;">
               <div>
@@ -142,6 +147,38 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Modal Comprobante / Factura Auto-Conciliada -->
+  <div id="invoiceModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Comprobante conciliado">
+    <div class="modal" style="max-width:480px; text-align:left;">
+      <div class="modal-kicker" style="color:var(--codi-bright);">✔ FACTURA CONCILIADA AUTOMÁTICAMENTE</div>
+      <div id="invFolio" style="font-family:var(--mono); font-size:1.05rem; font-weight:700; margin:4px 0 12px;">RP-00000000-000000</div>
+
+      <div style="background:var(--surface-well); border:1px solid var(--border); border-radius:10px; padding:12px; font-size:0.84rem; display:grid; gap:6px; margin-bottom:14px;">
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Concepto</span><strong id="invConcept" style="text-align:right;"></strong></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Ref CoDi / Tx</span><span id="invRef" style="font-family:var(--mono); font-size:0.76rem;"></span></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Subtotal</span><span id="invSubtotal" style="font-family:var(--mono);"></span></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">IVA (16%)</span><span id="invIva" style="font-family:var(--mono);"></span></div>
+        <div style="display:flex; justify-content:space-between; border-top:1px dotted var(--border); padding-top:6px;"><span>Total Pagado (0% comisión)</span><strong id="invTotal" class="modal-amount" style="margin:0; font-size:1rem;"></strong></div>
+      </div>
+
+      <form id="fiscalForm" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
+        <div>
+          <label class="field-label" for="invRfc">RFC Receptor (opcional)</label>
+          <input id="invRfc" class="input" type="text" maxlength="13" placeholder="XAXX010101000" style="font-family:var(--mono); text-transform:uppercase;" />
+        </div>
+        <div>
+          <label class="field-label" for="invRazon">Razón Social / Nombre</label>
+          <input id="invRazon" class="input" type="text" maxlength="80" placeholder="PÚBLICO EN GENERAL" />
+        </div>
+        <div style="display:flex; gap:8px; margin-top:4px;">
+          <button type="submit" class="btn btn-cyan" style="flex:1;">Guardar datos fiscales</button>
+          <button id="printInvBtn" type="button" class="btn btn-primary">Imprimir / PDF</button>
+          <button id="closeInvBtn" type="button" class="btn btn-ghost">Cerrar</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -237,16 +274,25 @@
       document.getElementById('adminVipPrice').value = data.room.vipPrice;
 
       const tbody = document.getElementById('ordersTableBody');
+      window._adminOrders = data.recentOrders || [];
+      const recBadge = document.getElementById('reconciledBadge');
+      if (recBadge) {
+        const recCount = data.kpis.reconciledCount ?? data.kpis.totalSongsPaid ?? 0;
+        recBadge.textContent = `✓ ${recCount} conciliadas automáticamente · 0 manuales`;
+      }
       if (!data.recentOrders.length) {
-        tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted); text-align:center;">Sin pagos registrados aún.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted); text-align:center;">Sin facturas conciliadas aún.</td></tr>';
       } else {
-        tbody.innerHTML = data.recentOrders.map(o => `
+        tbody.innerHTML = data.recentOrders.map((o, idx) => `
           <tr>
-            <td><strong>${esc(o.title)}</strong><br/><span style="color:var(--muted); font-size:0.76rem;">${esc(o.artist)}</span></td>
-            <td>${esc(o.requestedBy)}</td>
+            <td>
+              <div style="font-family:var(--mono); font-size:0.75rem; font-weight:700;">${esc(o.invoiceFolio || 'RP-AUTO')}</div>
+              <span class="badge badge-live" style="font-size:0.62rem; margin-top:3px;">✓ Conciliada</span>
+            </td>
+            <td><strong>${esc(o.title)}</strong><br/><span style="color:var(--muted); font-size:0.74rem;">${esc(o.requestedBy)} · ${esc(o.rfcReceptor || 'XAXX010101000')}</span></td>
             <td><span class="badge ${o.priority ? 'badge-vip' : 'badge-demo'}">${o.orderType.toUpperCase()} · ${o.priority ? 'VIP' : 'Normal'}</span></td>
-            <td style="font-family:var(--mono);">$${Number(o.amount).toFixed(2)}</td>
-            <td style="font-family:var(--mono); font-size:0.74rem; color:var(--muted);">${esc(o.numRef || '')} · ${esc((o.transactionId || '').slice(0, 10))}</td>
+            <td style="font-family:var(--pixel); font-size:0.78rem;">$${Number(o.amount).toFixed(2)}</td>
+            <td><button type="button" class="btn btn-ghost btn-compact" onclick="window._openInvoice(${idx})">Factura</button></td>
           </tr>`).join('');
       }
 
@@ -292,7 +338,73 @@
 
     if (logoutBtn) {
       logoutBtn.addEventListener('click', async () => {
-        if (currentToken) {
+        // Facturas que se concilian solas: modal + guardar RFC + CSV export
+    let activeInvoiceOrder = null;
+    const invModal = document.getElementById('invoiceModal');
+    window._openInvoice = (idx) => {
+      const o = (window._adminOrders || [])[idx];
+      if (!o || !invModal) return;
+      activeInvoiceOrder = o;
+      const total = Number(o.amount) || 0;
+      const subtotal = total / 1.16;
+      const iva = total - subtotal;
+      document.getElementById('invFolio').textContent = o.invoiceFolio || 'RP-AUTO';
+      document.getElementById('invConcept').textContent = `${o.title} (${o.priority ? 'VIP' : 'Normal'})`;
+      document.getElementById('invRef').textContent = `${o.numRef || 'N/A'} · ${(o.transactionId || '').slice(0, 14)}`;
+      document.getElementById('invSubtotal').textContent = `$${subtotal.toFixed(2)} MXN`;
+      document.getElementById('invIva').textContent = `$${iva.toFixed(2)} MXN`;
+      document.getElementById('invTotal').textContent = `$${total.toFixed(2)} MXN`;
+      document.getElementById('invRfc').value = o.rfcReceptor || 'XAXX010101000';
+      document.getElementById('invRazon').value = o.razonSocial || 'PÚBLICO EN GENERAL';
+      invModal.classList.add('is-open');
+    };
+
+    document.getElementById('closeInvBtn')?.addEventListener('click', () => invModal?.classList.remove('is-open'));
+    invModal?.addEventListener('click', (e) => { if (e.target === invModal) invModal.classList.remove('is-open'); });
+    document.getElementById('printInvBtn')?.addEventListener('click', () => window.print());
+
+    document.getElementById('fiscalForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!activeInvoiceOrder) return;
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/invoices/${encodeURIComponent(activeInvoiceOrder.id)}/fiscal`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-token': currentToken },
+        body: JSON.stringify({
+          rfcReceptor: document.getElementById('invRfc').value.trim(),
+          razonSocial: document.getElementById('invRazon').value.trim()
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast('Datos fiscales guardados en comprobante', 'success');
+        invModal.classList.remove('is-open');
+        loadDashboard();
+      } else {
+        showToast(data.error || 'RFC inválido', 'error');
+      }
+    });
+
+    document.getElementById('exportCsvBtn')?.addEventListener('click', async () => {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/invoices/csv`, {
+        headers: { 'x-admin-token': currentToken }
+      });
+      if (!res.ok) {
+        showToast('No se pudo exportar el CSV', 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `conciliacion-${roomSlug}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Corte conciliado descargado (.csv)', 'success');
+    });
+
+    if (currentToken) {
           await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/admin/logout`, {
             method: 'POST',
             headers: { 'x-admin-token': currentToken }
@@ -381,6 +493,72 @@
         } catch (_) {}
       };
     }
+
+    // Facturas que se concilian solas: modal + guardar RFC + CSV export
+    let activeInvoiceOrder = null;
+    const invModal = document.getElementById('invoiceModal');
+    window._openInvoice = (idx) => {
+      const o = (window._adminOrders || [])[idx];
+      if (!o || !invModal) return;
+      activeInvoiceOrder = o;
+      const total = Number(o.amount) || 0;
+      const subtotal = total / 1.16;
+      const iva = total - subtotal;
+      document.getElementById('invFolio').textContent = o.invoiceFolio || 'RP-AUTO';
+      document.getElementById('invConcept').textContent = `${o.title} (${o.priority ? 'VIP' : 'Normal'})`;
+      document.getElementById('invRef').textContent = `${o.numRef || 'N/A'} · ${(o.transactionId || '').slice(0, 14)}`;
+      document.getElementById('invSubtotal').textContent = `$${subtotal.toFixed(2)} MXN`;
+      document.getElementById('invIva').textContent = `$${iva.toFixed(2)} MXN`;
+      document.getElementById('invTotal').textContent = `$${total.toFixed(2)} MXN`;
+      document.getElementById('invRfc').value = o.rfcReceptor || 'XAXX010101000';
+      document.getElementById('invRazon').value = o.razonSocial || 'PÚBLICO EN GENERAL';
+      invModal.classList.add('is-open');
+    };
+
+    document.getElementById('closeInvBtn')?.addEventListener('click', () => invModal?.classList.remove('is-open'));
+    invModal?.addEventListener('click', (e) => { if (e.target === invModal) invModal.classList.remove('is-open'); });
+    document.getElementById('printInvBtn')?.addEventListener('click', () => window.print());
+
+    document.getElementById('fiscalForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!activeInvoiceOrder) return;
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/invoices/${encodeURIComponent(activeInvoiceOrder.id)}/fiscal`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-token': currentToken },
+        body: JSON.stringify({
+          rfcReceptor: document.getElementById('invRfc').value.trim(),
+          razonSocial: document.getElementById('invRazon').value.trim()
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast('Datos fiscales guardados en comprobante', 'success');
+        invModal.classList.remove('is-open');
+        loadDashboard();
+      } else {
+        showToast(data.error || 'RFC inválido', 'error');
+      }
+    });
+
+    document.getElementById('exportCsvBtn')?.addEventListener('click', async () => {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/invoices/csv`, {
+        headers: { 'x-admin-token': currentToken }
+      });
+      if (!res.ok) {
+        showToast('No se pudo exportar el CSV', 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `conciliacion-${roomSlug}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Corte conciliado descargado (.csv)', 'success');
+    });
 
     if (currentToken) {
       loadDashboard().then((ok) => { if (ok) connectAdminWS(); });

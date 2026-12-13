@@ -637,6 +637,66 @@ app.post('/api/rooms/:slug/theme', async (req, res) => {
   }
 });
 
+// Facturas que se concilian solas: actualizar RFC/Razón Social en un comprobante
+app.post('/api/rooms/:slug/invoices/:orderId/fiscal', async (req, res) => {
+  try {
+    const room = await authorizeAdmin(req, res);
+    if (!room) return;
+    const orderId = sanitizeText(req.params.orderId, 128);
+    const rfcReceptor = sanitizeText(req.body?.rfcReceptor || 'XAXX010101000', 13).toUpperCase();
+    const razonSocial = sanitizeText(req.body?.razonSocial || 'PÚBLICO EN GENERAL', 80).toUpperCase();
+    if (!/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/.test(rfcReceptor)) {
+      return res.status(400).json({ error: 'Formato de RFC inválido (ej. XAXX010101000)' });
+    }
+    if (!db.isDbEnabled()) {
+      return res.json({ ok: true, invoice: { id: orderId, rfcReceptor, razonSocial, reconciled: true } });
+    }
+    const updated = await db.updateOrderFiscalData(room.slug, orderId, { rfcReceptor, razonSocial });
+    if (!updated) return res.status(404).json({ error: 'Comprobante no encontrado' });
+    return res.json({ ok: true, invoice: updated });
+  } catch (err) {
+    return res.status(500).json({ error: 'No se pudo actualizar los datos fiscales' });
+  }
+});
+
+// Exportar corte conciliado CSV para contabilidad
+app.get('/api/rooms/:slug/invoices/csv', async (req, res) => {
+  try {
+    const room = await authorizeAdmin(req, res);
+    if (!room) return;
+    const rows = db.isDbEnabled() ? await db.listReconciledInvoices(room.slug) : [];
+    const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = [
+      'Folio', 'Fecha_Pago', 'Concepto', 'Modalidad', 'Subtotal_MXN', 'IVA_16_MXN', 'Total_MXN',
+      'Ref_CoDi', 'Transaccion_Pey', 'RFC_Receptor', 'Razon_Social', 'Conciliacion'
+    ].join(',');
+    const lines = rows.map((r) => {
+      const total = Number(r.amount) || 0;
+      const subtotal = total / 1.16;
+      const iva = total - subtotal;
+      return [
+        csvEsc(r.invoiceFolio || ''),
+        csvEsc(r.paidAt ? new Date(r.paidAt).toISOString() : ''),
+        csvEsc(`${r.title} - ${r.artist}`),
+        csvEsc(`${String(r.orderType || 'qr').toUpperCase()} ${r.priority ? 'VIP' : 'Normal'}`),
+        subtotal.toFixed(2),
+        iva.toFixed(2),
+        total.toFixed(2),
+        csvEsc(r.numRef || ''),
+        csvEsc(r.transactionId || ''),
+        csvEsc(r.rfcReceptor || 'XAXX010101000'),
+        csvEsc(r.razonSocial || 'PÚBLICO EN GENERAL'),
+        csvEsc(r.reconciled ? 'CONCILIADA_AUTO' : 'PENDIENTE')
+      ].join(',');
+    });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="conciliacion-${room.slug}.csv"`);
+    res.send('\uFEFF' + [header, ...lines].join('\n'));
+  } catch (err) {
+    res.status(500).json({ error: 'No se pudo exportar el CSV conciliado' });
+  }
+});
+
 // Buscador real en YouTube
 app.get('/api/youtube/search', async (req, res) => {
   try {

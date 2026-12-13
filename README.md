@@ -2,18 +2,21 @@
   <img src="public/assets/rokopay-logo.png" alt="RokoPay Logo" width="88" />
   <h1>RokoPay</h1>
   <p>
-    <strong>Rockola digital en tiempo real para cafeterías, bares y eventos con pagos instantáneos CoDi (0% comisión)</strong>
+    <strong>Rockola digital SaaS multi-sala en tiempo real con cobros CoDi (0% comisión) y facturas que se concilian solas</strong>
   </p>
   <p>
-    <a href="https://rokopay.onrender.com/"><strong>Abrir App (Cliente)</strong></a> ·
-    <a href="https://rokopay.onrender.com/screen"><strong>Abrir Pantalla TV (/screen)</strong></a> ·
-    <a href="https://hackatonmexico.com/"><strong>Hackatón México 2026</strong></a>
+    <a href="https://rokopay.onrender.com/"><strong>Landing 3D (/)</strong></a> ·
+    <a href="https://rokopay.onrender.com/s/astralx"><strong>Sala en Vivo (/s/astralx)</strong></a> ·
+    <a href="https://rokopay.onrender.com/screen"><strong>Pantalla TV (/screen)</strong></a> ·
+    <a href="https://rokopay.onrender.com/crear"><strong>Crear Sala (/crear)</strong></a> ·
+    <a href="https://rokopay.onrender.com/admin"><strong>Panel Dueño (/admin)</strong></a>
   </p>
   <p>
     <img src="https://img.shields.io/badge/Node.js-20%2B-10B981?style=flat-square&logo=node.js&logoColor=white" alt="Node.js" />
-    <img src="https://img.shields.io/badge/WebSockets-Tiempo%20Real-FF5A1F?style=flat-square" alt="WebSockets" />
+    <img src="https://img.shields.io/badge/PostgreSQL-Neon-00E599?style=flat-square&logo=postgresql&logoColor=0A0A0C" alt="Neon PostgreSQL" />
+    <img src="https://img.shields.io/badge/WebSockets-Multi--Sala-FF5A1F?style=flat-square" alt="WebSockets" />
     <img src="https://img.shields.io/badge/Pagos-CoDi%20%C2%B7%20API%20Pey-0E0E0D?style=flat-square" alt="CoDi Pey API" />
-    <img src="https://img.shields.io/badge/Equipo-AstralX-171715?style=flat-square" alt="AstralX" />
+    <img src="https://img.shields.io/badge/3D-Three.js%20%2B%20Sculta%20GLB%20%2B%20GSAP-171715?style=flat-square" alt="Three.js Sculta GSAP" />
   </p>
 </div>
 
@@ -21,34 +24,47 @@
 
 ## ¿Qué es RokoPay?
 
-**RokoPay** convierte cualquier pantalla o televisión de un establecimiento en una **rockola interactiva conectada a CoDi** mediante la **API de Pey**. Los asistentes escanean el QR del lugar desde su mesa, eligen cualquier canción y pagan al instante sin comisiones; al confirmarse el pago por webhook, la canción entra automáticamente en vivo a la pantalla del local.
+**RokoPay** convierte la pantalla de cualquier **bar, cafetería, restaurante, gimnasio o evento** en una **rockola digital interactiva** conectada a **CoDi (Banco de México)** mediante la **API de Pey**, con persistencia real en **Neon PostgreSQL**.
 
-- **Cliente en su mesa (`/`):** Busca cualquier canción en YouTube (o pega un enlace de **YouTube, Spotify, Apple Music, SoundCloud, Deezer o Tidal**), elige turno **Normal (`$0.01 MXN`)** o **Prioridad VIP (`$0.05 MXN`)** y paga con **QR CoDi** o **Notificación Push a 10 dígitos** desde el mismo teléfono.
-- **Pantalla del local (`/screen`):** Reproductor 16:9 a pantalla completa (`100vh`) con auto-avance, telemetría en vivo (`Recaudado` y `Canciones pagadas`), QR del local para nuevos clientes y cola de reproducción sincronizada por **WebSockets**.
+Cada negocio crea su propia sala independiente (`/s/<slug>`) en segundos: sus clientes escanean el QR en pantalla, buscan cualquier canción de YouTube (o pegan enlaces de Spotify, YouTube, Apple Music, SoundCloud, Deezer o Tidal), pagan con **QR CoDi** o **Notificación Push a 10 dígitos** con **0% de comisión**, la canción suena automáticamente en la televisión y el pago queda **conciliado automáticamente con folio fiscal, IVA desglosado y exportación CSV**.
 
 ---
 
 ## Capturas de Pantalla
 
-### Vista Escritorio & Pantalla del Local (`/screen`)
+### Landing Page Interactiva 3D (`/`) & Panel del Dueño (`/admin`)
 <table>
   <tr>
     <td width="50%" align="center">
-      <strong>Consola Cliente (PC · 2 Columnas)</strong><br/><br/>
-      <img src="docs/screenshots/desktop-home.png" alt="RokoPay Desktop Home" width="100%" />
+      <strong>Landing Page 3D (Sculta GLB + Three.js + GSAP)</strong><br/><br/>
+      <img src="docs/screenshots/landing-hero.png" alt="RokoPay Landing Hero 3D" width="100%" />
     </td>
     <td width="50%" align="center">
-      <strong>Pantalla TV En Vivo (Cola + Telemetría)</strong><br/><br/>
-      <img src="docs/screenshots/screen-tv-active.png" alt="RokoPay TV Active" width="100%" />
+      <strong>Panel del Dueño (KPIs + Facturas Auto-Conciliadas)</strong><br/><br/>
+      <img src="docs/screenshots/admin-dashboard.png" alt="RokoPay Admin Dashboard" width="100%" />
     </td>
   </tr>
 </table>
 
-### Vista Móvil & Pago Dual CoDi (QR + Push 10 Dígitos)
+### Consola Cliente (`/s/:slug`) & Pantalla TV del Local (`/screen`)
 <table>
   <tr>
     <td width="50%" align="center">
-      <strong>Catálogo / Buscador Móvil</strong><br/><br/>
+      <strong>Consola Cliente (PC · 2 Columnas + Dots Reactivos)</strong><br/><br/>
+      <img src="docs/screenshots/desktop-home.png" alt="RokoPay Desktop Home" width="100%" />
+    </td>
+    <td width="50%" align="center">
+      <strong>Pantalla TV 16:9 (Reproductor + QR + Cola VIP)</strong><br/><br/>
+      <img src="docs/screenshots/screen-tv-active.png" alt="RokoPay TV Screen" width="100%" />
+    </td>
+  </tr>
+</table>
+
+### Vista Móvil PWA & Pago Dual CoDi (QR + Push 10 Dígitos)
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Vista Móvil (Buscador + Normal / VIP)</strong><br/><br/>
       <img src="docs/screenshots/mobile-home.png" alt="RokoPay Mobile Home" width="280" />
     </td>
     <td width="50%" align="center">
@@ -60,43 +76,63 @@
 
 ---
 
-## Características Principales
+## Funcionalidades Principales
 
-- **Pago Dual con CoDi (QR + Push):** Genera QRs reales de Banxico (`POST /codi/qr`) o envía notificaciones push a un celular de 10 dígitos (`POST /codi/pn`) para pagar sin necesidad de un segundo dispositivo.
-- **Prioridad VIP Inteligente:** Los pedidos VIP (`$0.05 MXN`) se insertan automáticamente al frente de la cola normal (respetando el orden entre otros VIP).
-- **Buscador Universal de Música:** Búsqueda real en YouTube sin API key con ranking musical (prioriza versiones oficiales sobre covers/karaoke) y resolución automática de enlaces de **Spotify, Apple Music, SoundCloud, Deezer y Tidal** al video oficial en YouTube.
-- **Resiliencia en Producción:**
-  - Verificación criptográfica de webhooks (`standardwebhooks`) e idempotencia doble (`webhook-id` + `transactionId`).
-  - Recuperación automática de órdenes desde `metadata.externalMetadata` si el servidor se reinició antes de llegar el webhook.
-  - Heartbeat WebSocket cada 30s, caché acotado con TTL, timeouts en `fetch` y bloqueo anti doble clic en el cliente.
+- **Multi-Salas SaaS (`/crear` → `/s/:slug`, `/s/:slug/screen`, `/s/:slug/admin`):** Cada establecimiento tiene su propia cola de reproducción, reproductor TV, precios Normal/VIP, historial en Neon y paleta visual totalmente aislados.
+- **Pago Dual CoDi sin Comisiones (API Pey):**
+  - **QR CoDi (`POST /codi/qr`)** para escanear desde cualquier app bancaria en México.
+  - **Notificación Push a 10 dígitos (`POST /codi/pn`)** para pagar directamente desde el mismo teléfono donde se pide la canción.
+- **Facturas que se Concilian Solas (Idea Hackatón México):**
+  - Al recibirse el webhook firmado de Pey, el servidor genera automáticamente un **folio fiscal (`RP-YYYYMMDD-XXXXXX`)**, marca la orden como **`CONCILIADA`** en Neon PostgreSQL y calcula **Subtotal + IVA (16%)**.
+  - Desde `/admin`, el dueño puede capturar RFC / Razón Social, abrir el **comprobante imprimible / PDF** y descargar el **corte conciliado en `.csv`**.
+- **Estudio Visual en Vivo (Tecla `E`):** Al presionar **`E`** (o el botón `Estilo`) en cualquier sala, el dueño cambia entre **8 paletas** o colores propios y fondo de *dots* reactivo; al guardar con su PIN, se guarda en Neon y se actualiza al instante por WebSocket en la TV y todos los celulares de la sala.
+- **Seguridad Reforzada:**
+  - **Sesión única de administrador por sala:** Al abrir `/admin` en un nuevo dispositivo, la sesión anterior se revoca al instante por WebSocket.
+  - **Protección anti-fuerza bruta en PIN:** Comparación en tiempo constante (`timingSafeEqual`), retraso anti-script y bloqueo automático de 15 min (`HTTP 429`) tras 5 intentos fallidos.
+  - **Rate-limit de creación de salas:** Máximo 3 salas/hora y 8 cada 24h por IP (`HTTP 429`).
+  - **Webhooks seguros e idempotentes:** Verificación criptográfica `standardwebhooks` + deduplicación doble (`webhook-id` + `transactionId`) + recuperación automática de sala desde `externalMetadata`.
+- **Landing Page Interactiva (`/`):** Modelos 3D `.glb` generados con **Sculta**, renderizados con **Three.js (WebGL)** y transición *glitch* de notas musicales multicolor, animaciones **GSAP 3.12.5 + ScrollTrigger**, navegación magnética y vista previa aislada de temas.
 
 ---
 
-## Arquitectura e Integración con Pey
+## Arquitectura del Sistema
 
 ```text
-[Celular / PC Cliente (/)]
-   │  1. Busca canción o pega link (YouTube / Spotify)
-   │  2. POST /api/codi/qr  o  POST /api/codi/pn (10 dígitos)
-   ▼
-[Backend Node.js + Express] ──► [API de Pey (https://api.pey.mx)]
-   ▲                                      │
-   │  3. Webhook verificado (Standard Webhooks)
-   │     POST /api/webhooks/pey
-   │     (codi.qr.payment_received / codi.pn.payment_received)
-   │
-   └──► [WebSocket Broadcast] ──► [Pantalla TV (/screen)]
-                                  (Toast + Cola VIP + Reproducción YouTube)
+[Landing 3D (/)]   [Cliente PWA (/s/:slug)]   [Pantalla TV (/s/:slug/screen)]   [Panel Dueño (/s/:slug/admin)]
+                          │                                ▲                                 ▲
+                          │ 1. Busca canción / link        │ 5. Broadcast WS por sala        │ 6. KPIs, Facturas
+                          │ 2. POST /api/codi/qr o /pn     │    (cola, canción, tema E)      │    auto-conciliadas & CSV
+                          ▼                                │                                 │
+              ┌────────────────────────────────────────────┴─────────────────────────────────┘
+              │                 [Backend Node.js + Express + ws (RoomManager)]
+              │  • Aislamiento estricto por room_slug      • Sesión única admin + Rate-limits
+              │  • Verificación HMAC (standardwebhooks)    • Conciliación automática (folio + IVA)
+              └───────────────┬──────────────────────────────────────────┬───────────────────────
+                              │ 3. Cobro CoDi QR / Push                  │ 4. Persistencia SQL
+                              ▼                                          ▼
+                   [API de Pey (api.pey.mx)]                  [Neon PostgreSQL (SSL)]
+                   Webhook: codi.*.payment_received           Tablas: rooms (JSONB theme)
+                                                                      orders (folio, reconciled, RFC)
 ```
 
-| Endpoint Pey | Uso en RokoPay |
+| Endpoint / Integración | Función |
 | :--- | :--- |
-| `POST /codi/qr` | Genera QR CoDi dinámico con `metadata` de la canción y solicitante |
-| `POST /codi/pn` | Envía notificación push CoDi a 10 dígitos para pago en el mismo celular |
-| `GET /transaction/codi/qr/:id` | Polling de respaldo conservador para órdenes QR |
-| `GET /transaction/:id` | Polling de respaldo para órdenes Push Notification |
-| `Webhook codi.qr.payment_received` | Confirma pago de QR en tiempo real y encola la canción |
-| `Webhook codi.pn.payment_received` | Confirma pago Push en tiempo real y encola la canción |
+| `POST /api/rooms` | Crea sala multi-tenant en Neon (rate-limit 3/hora por IP) |
+| `POST /api/rooms/:slug/admin/login` | Login con PIN (anti-fuerza bruta 5 intentos) y token de sesión única |
+| `POST /api/rooms/:slug/theme` | Guarda paleta/fondo de *dots* en Neon y sincroniza la sala vía WS |
+| `POST /api/codi/qr` & `/api/codi/pn` | Genera cobro CoDi QR o notificación Push a 10 dígitos vía Pey |
+| `POST /api/webhooks/pey` | Verifica firma criptográfica, encola en la sala correcta y concilia factura |
+| `GET /api/rooms/:slug/invoices/csv` | Descarga el corte conciliado en CSV (Folio, Subtotal, IVA 16%, Total, Ref CoDi) |
+| `POST /api/rooms/:slug/invoices/:id/fiscal` | Guarda RFC y Razón Social en el comprobante auto-conciliado |
+
+---
+
+## Stack Tecnológico
+
+- **Backend & Tiempo Real:** Node.js 20+, Express, `ws` (WebSockets segmentados por sala), `pg` (PostgreSQL).
+- **Base de Datos:** **Neon PostgreSQL** serverless (`schema.sql` con migraciones idempotentes).
+- **Pagos:** **API de Pey** (CoDi QR + CoDi Push Notification + `standardwebhooks`).
+- **Frontend & Visuales:** HTML5, CSS3 (variables dinámicas + `Zen Dots`, `Plus Jakarta Sans`, `JetBrains Mono`, `Silkscreen`), Canvas 2D dot-matrix reactivo, **Three.js (`GLTFLoader`)**, modelos `.glb` creados con **Sculta-3D**, **GSAP 3.12.5 + ScrollTrigger**, YouTube IFrame API y manifiesto PWA.
 
 ---
 
@@ -104,51 +140,62 @@
 
 ```text
 rokopay/
-├── server.js              # Servidor Express, API REST, Webhooks Pey y WebSockets
+├── server.js                 # Express, rutas multi-sala, seguridad, webhooks Pey y WebSockets
+├── schema.sql                # Esquema PostgreSQL (Neon): rooms (theme JSONB) y orders (facturas conciliadas)
+├── neon.ts                   # Configuración de enlace con Neon
 ├── src/
-│   ├── pey.js             # Cliente Pey (QR, Push, polling, recuperación y Standard Webhooks)
-│   ├── queue.js           # Gestión de cola VIP/Normal, deduplicación e historial
-│   └── youtube.js         # Búsqueda real en YouTube, ranking musical y links externos
+│   ├── db.js                 # Pool PostgreSQL Neon, salas, pagos y conciliación automática de facturas
+│   ├── pey.js                # Cliente Pey (QR, Push, polling, recuperación por sala y Standard Webhooks)
+│   ├── queue.js              # RoomManager multi-sala, cola VIP/Normal, temas y deduplicación
+│   └── youtube.js            # Búsqueda real en YouTube, ranking musical y enlaces externos
 ├── public/
-│   ├── index.html         # Vista cliente (PC 2 columnas / Móvil) + Modal CoDi
-│   ├── screen.html        # Pantalla pública 16:9 del local
-│   ├── mobile.js          # Lógica cliente, historial localStorage, locks y WS
-│   ├── screen.js          # YouTube IFrame API, watchdog auto-avance, cola y WS
-│   ├── styles.css         # Sistema visual hi-fi / dot-matrix y animaciones
-│   └── assets/            # Logo oficial RokoPay
-├── docs/screenshots/      # Capturas de la aplicación
-├── .env.example           # Plantilla de variables de entorno
-└── package.json
+│   ├── landing.html/css/js   # Landing Page 3D (Three.js + Sculta GLB + glitch musical + GSAP)
+│   ├── index.html & mobile.js# Consola cliente móvil/PC, buscador, historial y modal CoDi
+│   ├── screen.html & screen.js# Pantalla TV 16:9, YouTube IFrame API, watchdog y QR dinámico
+│   ├── crear.html            # Creador de nuevas salas SaaS (Normal y VIP desde $0.01 MXN)
+│   ├── admin.html            # Panel del dueño: sesión única, KPIs, facturas auto-conciliadas y CSV
+│   ├── theme-engine.js       # Motor de dots reactivos y Estudio Visual sincronizado (Tecla E)
+│   ├── styles.css            # Sistema visual unificado, logo animado con vinil y tipografía Silkscreen
+│   ├── manifest.json         # Manifiesto PWA instalable
+│   ├── models/*.glb          # 5 modelos 3D watertight generados con Sculta-3D
+│   └── assets/               # Logo oficial y capturas showcase
+└── docs/screenshots/         # Capturas actualizadas de la aplicación
 ```
 
 ---
 
 ## Instalación y Uso Local
 
-1. **Clonar e instalar dependencias:**
+1. **Instala dependencias:**
    ```bash
-   git clone https://github.com/firesul/rokopay.git
-   cd rokopay
    npm install
    ```
-
-2. **Configurar variables de entorno:**
-   ```bash
-   cp .env.example .env
-   ```
-   Edita `.env` con tus credenciales de [`portal.pey.mx`](https://portal.pey.mx):
+2. **Configura variables de entorno:**
+   Crea un archivo `.env` basado en `.env.example`:
    ```env
    PORT=3000
-   PEY_API_KEY=sk_live_tu_api_key
-   PEY_BANK_ACCOUNT_ID=
-   PEY_WEBHOOK_SECRET=whsec_tu_secreto
-   DEMO_MODE=true
+   DEMO_MODE=false
+   DATABASE_URL=postgresql://usuario:password@host/neondb?sslmode=require
+   PEY_API_KEY=tu_api_key_de_pey
+   PEY_WEBHOOK_SECRET=whsec_tu_secreto_de_webhook
    ```
-   *(Con `DEMO_MODE=true` puedes simular pagos CoDi localmente sin gastar cuota de API; cambia a `DEMO_MODE=false` para cobros reales).*
-
-3. **Ejecutar:**
+   *(Con `DEMO_MODE=true` puedes probar todo el flujo con pagos simulados sin consumir tu cuota de Pey.)*
+3. **Inicia el servidor:**
    ```bash
    npm start
    ```
-   - Cliente: `http://localhost:3000/`
-   - Pantalla del local: `http://localhost:3000/screen`
+   - Landing Page: `http://localhost:3000/`
+   - Sala principal (cliente): `http://localhost:3000/s/astralx`
+   - Pantalla TV: `http://localhost:3000/screen`
+   - Crear nueva sala: `http://localhost:3000/crear`
+   - Panel del dueño: `http://localhost:3000/admin` *(PIN inicial de `astralx`: `1234`)*
+
+---
+
+## Despliegue en Producción
+
+Desplegado en **Render** con base de datos **Neon PostgreSQL**:
+- Build Command: `npm install`
+- Start Command: `npm start`
+- Variables en Render → Environment: `DATABASE_URL`, `PEY_API_KEY`, `PEY_WEBHOOK_SECRET`, `DEMO_MODE=false`.
+- Webhook en Pey Dashboard: `https://rokopay.onrender.com/api/webhooks/pey` (eventos `codi.qr.payment_received` y `codi.pn.payment_received`).

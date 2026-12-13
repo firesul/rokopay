@@ -1853,3 +1853,71 @@ body {
 .ts-feedback.is-error {
   color: var(--danger-text);
 }
+
+
+/* ==========================================================================
+   Animated RokoPay Wordmark (Move-inspired playful bounce + spinning vinyl O)
+   ========================================================================== */
+.rp-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5px;
+  font-family: var(--logo-font);
+  line-height: 1;
+}
+
+.rp-ch {
+  display: inline-block;
+  transition: transform 0.28s var(--ease-bounce), color 0.2s var(--ease);
+  transform-origin: center bottom;
+}
+
+.rp-vinyl-o {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.96em;
+  height: 0.96em;
+  margin: 0 1px;
+  vertical-align: middle;
+  transition: transform 0.3s var(--ease-bounce);
+}
+
+.rp-vinyl-o svg {
+  width: 100%;
+  height: 100%;
+  animation: rpVinylSpin 7s linear infinite;
+}
+
+@keyframes rpVinylSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes rpCharHop {
+  0%, 100% { transform: translateY(0) scale(1, 1) rotate(0deg); }
+  30% { transform: translateY(-4px) scale(0.92, 1.12) rotate(-6deg); }
+  60% { transform: translateY(1px) scale(1.08, 0.92) rotate(4deg); }
+}
+
+.logo:hover .rp-ch,
+.lp-brand:hover .rp-ch {
+  animation: rpCharHop 0.52s var(--ease-bounce) both;
+}
+
+.logo:hover .rp-ch:nth-child(1), .lp-brand:hover .rp-ch:nth-child(1) { animation-delay: 0ms; }
+.logo:hover .rp-ch:nth-child(3), .lp-brand:hover .rp-ch:nth-child(3) { animation-delay: 55ms; }
+.logo:hover .rp-ch:nth-child(4), .lp-brand:hover .rp-ch:nth-child(4) { animation-delay: 100ms; }
+.logo:hover .rp-ch:nth-child(5), .lp-brand:hover .rp-ch:nth-child(5) { animation-delay: 145ms; color: var(--accent); }
+.logo:hover .rp-ch:nth-child(6), .lp-brand:hover .rp-ch:nth-child(6) { animation-delay: 190ms; color: var(--accent); }
+.logo:hover .rp-ch:nth-child(7), .lp-brand:hover .rp-ch:nth-child(7) { animation-delay: 235ms; color: var(--accent); }
+
+.logo:hover .rp-vinyl-o,
+.lp-brand:hover .rp-vinyl-o {
+  transform: scale(1.2) translateY(-2px);
+}
+
+.logo:hover .rp-vinyl-o svg,
+.lp-brand:hover .rp-vinyl-o svg {
+  animation-duration: 1.4s;
+}
