@@ -294,9 +294,9 @@ function initHero3D() {
   if (!wrap) return;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(38, wrap.clientWidth / wrap.clientHeight, 0.1, 100);
-  camera.position.set(0, 0.45, 5.95);
-  camera.lookAt(0, 0, 0);
+  const camera = new THREE.PerspectiveCamera(40, wrap.clientWidth / wrap.clientHeight, 0.1, 100);
+  camera.position.set(0, 0.72, 6.85);
+  camera.lookAt(0, -0.05, 0);
 
   let renderer;
   try {
@@ -333,12 +333,12 @@ function initHero3D() {
   const modelHolder = new THREE.Group();
   stageGroup.add(modelHolder);
 
-  // Subtle multicolor orbital ring of dots below the model
+  // Subtle multicolor orbital ring of dots cleanly framed inside viewport
   const ringPts = [];
   const ringCols = [];
-  for (let i = 0; i < 72; i++) {
-    const a = (i / 72) * Math.PI * 2;
-    ringPts.push(Math.cos(a) * 2.05, -1.25, Math.sin(a) * 2.05);
+  for (let i = 0; i < 78; i++) {
+    const a = (i / 78) * Math.PI * 2;
+    ringPts.push(Math.cos(a) * 1.92, -1.16, Math.sin(a) * 1.92);
     const rgb = hexToRgbObj(MULTICOLOR_PALETTE[i % MULTICOLOR_PALETTE.length]);
     ringCols.push(rgb.r / 255, rgb.g / 255, rgb.b / 255);
   }
