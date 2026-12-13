@@ -20,7 +20,10 @@ const DEFAULT_THEME = {
   secondary: '#10b981',
   text: '#f5f5f7',
   bgStyle: 'dots-reactive',
-  dotDensity: 'normal'
+  dotDensity: 'normal',
+  watermarkMode: 'name',
+  watermarkText: '',
+  watermarkLogo: ''
 };
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -33,6 +36,20 @@ const ALLOWED_BG_STYLES = new Set([
   'clean'
 ]);
 const ALLOWED_DOT_DENSITY = new Set(['subtle', 'normal', 'vivid']);
+const ALLOWED_WATERMARK_MODES = new Set(['name', 'logo', 'none']);
+
+function normalizeWatermarkLogo(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed) && trimmed.length <= 160000) {
+    return trimmed;
+  }
+  if (/^https?:\/\/\S+$/i.test(trimmed) && trimmed.length <= 512) {
+    return trimmed;
+  }
+  return '';
+}
 
 function normalizeTheme(raw = {}) {
   const t = raw && typeof raw === 'object' ? raw : {};
@@ -44,7 +61,10 @@ function normalizeTheme(raw = {}) {
     secondary: HEX_COLOR_RE.test(t.secondary || '') ? t.secondary.toLowerCase() : DEFAULT_THEME.secondary,
     text: HEX_COLOR_RE.test(t.text || '') ? t.text.toLowerCase() : DEFAULT_THEME.text,
     bgStyle: ALLOWED_BG_STYLES.has(t.bgStyle) ? t.bgStyle : DEFAULT_THEME.bgStyle,
-    dotDensity: ALLOWED_DOT_DENSITY.has(t.dotDensity) ? t.dotDensity : DEFAULT_THEME.dotDensity
+    dotDensity: ALLOWED_DOT_DENSITY.has(t.dotDensity) ? t.dotDensity : DEFAULT_THEME.dotDensity,
+    watermarkMode: ALLOWED_WATERMARK_MODES.has(t.watermarkMode) ? t.watermarkMode : DEFAULT_THEME.watermarkMode,
+    watermarkText: typeof t.watermarkText === 'string' ? t.watermarkText.trim().slice(0, 60) : '',
+    watermarkLogo: normalizeWatermarkLogo(t.watermarkLogo)
   };
 }
 

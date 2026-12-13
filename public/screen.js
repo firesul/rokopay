@@ -10,6 +10,8 @@ let autoplayCheckTimer = null;
 let reconnectTimer = null;
 let reconnectAttempt = 0;
 let hasActiveSession = false;
+let currentRoomName = '';
+let currentThemeState = null;
 
 const WS_BACKOFF_MS = [1500, 3000, 5000];
 const TOAST_TYPE_CLASSES = ['toast-info', 'toast-success', 'toast-error'];
@@ -26,6 +28,7 @@ const stageTitle = document.getElementById('stageTitle');
 const stageMeta = document.getElementById('stageMeta');
 const idleStage = document.getElementById('idleStage');
 const ytPlayerContainer = document.getElementById('ytPlayerContainer');
+const stageWatermark = document.getElementById('stageWatermark');
 const queueList = document.getElementById('queueList');
 const queueCountBadge = document.getElementById('queueCountBadge');
 const statRevenue = document.getElementById('statRevenue');
@@ -341,17 +344,74 @@ function playYouTube(youtubeId) {
   }
 }
 
+function renderStageWatermark(theme, roomName) {
+  if (!stageWatermark) return;
+  const t = theme || currentThemeState || (window.RokoTheme && window.RokoTheme.getCurrent ? window.RokoTheme.getCurrent() : {});
+  const mode = t.watermarkMode || 'name';
+  const fallbackName = (roomName || currentRoomName || roomSlug || 'RokoPay').trim();
+  const customText = typeof t.watermarkText === 'string' ? t.watermarkText.trim() : '';
+  const logoSrc = typeof t.watermarkLogo === 'string' ? t.watermarkLogo.trim() : '';
+
+  if (mode === 'none') {
+    stageWatermark.style.display = 'none';
+    stageWatermark.textContent = '';
+    return;
+  }
+
+  stageWatermark.textContent = '';
+
+  if (mode === 'logo' && logoSrc) {
+    const img = document.createElement('img');
+    img.src = logoSrc;
+    img.alt = customText || fallbackName;
+    img.className = 'stage-watermark-logo';
+    img.onerror = () => renderStageWatermark({ ...t, watermarkMode: 'name' }, fallbackName);
+    stageWatermark.appendChild(img);
+    if (customText) {
+      const caption = document.createElement('span');
+      caption.className = 'stage-watermark-caption';
+      caption.textContent = customText;
+      stageWatermark.appendChild(caption);
+    }
+    stageWatermark.classList.add('is-logo');
+    stageWatermark.style.display = 'inline-flex';
+    return;
+  }
+
+  stageWatermark.classList.remove('is-logo');
+  const dot = document.createElement('span');
+  dot.className = 'stage-watermark-dot';
+  const label = document.createElement('span');
+  label.className = 'stage-watermark-text';
+  label.textContent = customText || fallbackName;
+  stageWatermark.appendChild(dot);
+  stageWatermark.appendChild(label);
+  stageWatermark.style.display = 'inline-flex';
+}
+
+window.addEventListener('rokotheme:change', (ev) => {
+  if (ev?.detail?.theme) {
+    currentThemeState = ev.detail.theme;
+    renderStageWatermark(currentThemeState, currentRoomName);
+  }
+});
+
 function renderScreenState(state) {
   const queue = Array.isArray(state.queue) ? state.queue : [];
   hasActiveSession = Boolean(state.nowPlaying || queue.length > 0);
 
-  if (state.room?.name && roomSlug !== 'astralx') {
-    document.title = `${state.room.name} — Pantalla RokoPay`;
+  if (state.room?.name) {
+    currentRoomName = state.room.name;
+    if (roomSlug !== 'astralx') {
+      document.title = `${state.room.name} — Pantalla RokoPay`;
+    }
   }
 
   if (state.theme && window.RokoTheme) {
+    currentThemeState = state.theme;
     window.RokoTheme.apply(state.theme);
   }
+  renderStageWatermark(state.theme || currentThemeState, currentRoomName);
 
   if (state.pey && screenModeBadge) {
     const isDemo = state.pey.mode === 'demo';

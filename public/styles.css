@@ -1067,6 +1067,75 @@ body {
 @media (max-width: 960px) { .player-wrapper { aspect-ratio: 16 / 9; } }
 .player-wrapper iframe { width: 100%; height: 100%; border: none; display: block; }
 
+.stage-watermark {
+  position: absolute;
+  right: 16px;
+  bottom: 52px;
+  z-index: 6;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(10, 10, 14, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: rgba(245, 245, 247, 0.86);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  max-width: 44%;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.stage-watermark.is-logo {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(10, 10, 14, 0.42);
+}
+
+.stage-watermark-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  flex-shrink: 0;
+}
+
+.stage-watermark-text,
+.stage-watermark-caption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-watermark-logo {
+  display: block;
+  max-height: 38px;
+  max-width: 140px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  opacity: 0.92;
+}
+
+@media (max-width: 640px) {
+  .stage-watermark {
+    right: 10px;
+    bottom: 44px;
+    font-size: 0.64rem;
+    padding: 4px 9px;
+  }
+  .stage-watermark-logo {
+    max-height: 28px;
+    max-width: 100px;
+  }
+}
+
 .player-overlay {
   position: absolute;
   inset: 0;
@@ -1806,6 +1875,56 @@ body {
   font-family: var(--mono);
   font-size: 0.74rem;
   color: var(--muted);
+}
+
+.ts-watermark-box {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-well);
+  margin-bottom: 14px;
+}
+
+.ts-watermark-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+@media (max-width: 640px) {
+  .ts-watermark-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ts-watermark-logo-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ts-watermark-logo-row .input {
+  flex: 1;
+  min-width: 180px;
+}
+
+.ts-watermark-preview {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #09090c;
+}
+
+.ts-watermark-preview img {
+  max-height: 28px;
+  max-width: 90px;
+  object-fit: contain;
 }
 
 .ts-footer {

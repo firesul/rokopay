@@ -98,7 +98,13 @@
     }
   ];
 
-  const DEFAULT_THEME = { ...PRESETS[0], preset: 'rokopay' };
+  const DEFAULT_THEME = {
+    ...PRESETS[0],
+    preset: 'rokopay',
+    watermarkMode: 'name',
+    watermarkText: '',
+    watermarkLogo: ''
+  };
 
   let activeTheme = { ...DEFAULT_THEME };
   let committedTheme = { ...DEFAULT_THEME };
@@ -217,6 +223,10 @@
     if (dotsCanvas) {
       dotsCanvas.updateTheme(merged, isLight);
     }
+
+    window.dispatchEvent(new CustomEvent('rokotheme:change', {
+      detail: { theme: { ...merged }, commit }
+    }));
   }
 
   /* =========================================================
@@ -549,6 +559,25 @@
           </div>
         </div>
 
+        <div class="ts-watermark-box">
+          <div class="ts-section-label">Marca de agua en Pantalla TV</div>
+          <div class="ts-watermark-grid">
+            <select id="tsWatermarkMode" class="input" aria-label="Modo de marca de agua">
+              <option value="name">Nombre del local / dueño (por defecto)</option>
+              <option value="logo">Logo propio (imagen)</option>
+              <option value="none">Quitar marca de agua</option>
+            </select>
+            <input id="tsWatermarkText" class="input" type="text" maxlength="60" placeholder="Nombre en pantalla (vacío = nombre de la sala)" />
+          </div>
+          <div class="ts-watermark-logo-row" id="tsWatermarkLogoRow">
+            <input id="tsWatermarkLogoFile" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="display:none;" />
+            <button type="button" class="btn btn-ghost btn-compact" id="tsWatermarkUploadBtn">Subir logo</button>
+            <input id="tsWatermarkLogoUrl" class="input" type="url" maxlength="512" placeholder="o pega URL de tu logo (https://...)" />
+            <button type="button" class="btn btn-ghost btn-compact" id="tsWatermarkClearLogoBtn">Quitar</button>
+            <div class="ts-watermark-preview" id="tsWatermarkPreview" aria-hidden="true"></div>
+          </div>
+        </div>
+
         <div class="ts-footer">
           <div class="ts-pin-wrap">
             <label for="tsPinInput">PIN de dueño</label>
@@ -575,7 +604,29 @@
     const bgStyleSel = wrap.querySelector('#tsBgStyle');
     const densitySel = wrap.querySelector('#tsDotDensity');
     const contrastBox = wrap.querySelector('#tsContrastBox');
+    const wmModeSel = wrap.querySelector('#tsWatermarkMode');
+    const wmTextIn = wrap.querySelector('#tsWatermarkText');
+    const wmLogoRow = wrap.querySelector('#tsWatermarkLogoRow');
+    const wmLogoFile = wrap.querySelector('#tsWatermarkLogoFile');
+    const wmUploadBtn = wrap.querySelector('#tsWatermarkUploadBtn');
+    const wmLogoUrlIn = wrap.querySelector('#tsWatermarkLogoUrl');
+    const wmClearLogoBtn = wrap.querySelector('#tsWatermarkClearLogoBtn');
+    const wmPreview = wrap.querySelector('#tsWatermarkPreview');
     const pinInput = wrap.querySelector('#tsPinInput');
+
+    function renderWatermarkPreview(logoSrc) {
+      wmPreview.textContent = '';
+      if (!logoSrc) {
+        wmPreview.style.display = 'none';
+        return;
+      }
+      const img = document.createElement('img');
+      img.src = logoSrc;
+      img.alt = 'Logo';
+      img.onerror = () => { wmPreview.style.display = 'none'; };
+      wmPreview.appendChild(img);
+      wmPreview.style.display = 'flex';
+    }
 
     function syncInputsFrom(t) {
       bgIn.value = t.bg;
@@ -585,6 +636,14 @@
       txtIn.value = t.text;
       bgStyleSel.value = t.bgStyle || 'dots-reactive';
       densitySel.value = t.dotDensity || 'normal';
+      wmModeSel.value = t.watermarkMode || 'name';
+      wmTextIn.value = t.watermarkText || '';
+      const logoVal = t.watermarkLogo || '';
+      wmLogoUrlIn.value = logoVal.startsWith('data:') ? '' : logoVal;
+      wmLogoUrlIn.placeholder = logoVal.startsWith('data:') ? 'Logo cargado desde archivo' : 'o pega URL de tu logo (https://...)';
+      wmLogoRow.style.display = wmModeSel.value === 'none' ? 'none' : 'flex';
+      wmTextIn.disabled = wmModeSel.value === 'none';
+      renderWatermarkPreview(logoVal);
 
       wrap.querySelectorAll('.ts-preset-card').forEach((btn) => {
         btn.classList.toggle('is-active', btn.dataset.preset === t.preset);
@@ -596,6 +655,8 @@
     }
 
     function readDraft() {
+      const urlVal = wmLogoUrlIn.value.trim();
+      const currentLogo = urlVal || (activeTheme.watermarkLogo && activeTheme.watermarkLogo.startsWith('data:') ? activeTheme.watermarkLogo : '');
       return {
         preset: activeTheme.preset || 'custom',
         bg: bgIn.value,
@@ -604,7 +665,10 @@
         secondary: secIn.value,
         text: txtIn.value,
         bgStyle: bgStyleSel.value,
-        dotDensity: densitySel.value
+        dotDensity: densitySel.value,
+        watermarkMode: wmModeSel.value,
+        watermarkText: wmTextIn.value,
+        watermarkLogo: currentLogo
       };
     }
 
@@ -619,7 +683,13 @@
       btn.addEventListener('click', () => {
         const p = PRESETS.find((x) => x.id === btn.dataset.preset);
         if (!p) return;
-        applyTheme({ ...p, preset: p.id }, { commit: false });
+        applyTheme({
+          ...p,
+          preset: p.id,
+          watermarkMode: activeTheme.watermarkMode || 'name',
+          watermarkText: activeTheme.watermarkText || '',
+          watermarkLogo: activeTheme.watermarkLogo || ''
+        }, { commit: false });
         syncInputsFrom(activeTheme);
         feedbackEl.textContent = `Vista previa: ${p.name} (guarda para aplicarlo a todos en la sala)`;
         feedbackEl.className = 'ts-feedback';
@@ -629,6 +699,71 @@
     [bgIn, surfIn, accIn, secIn, txtIn, bgStyleSel, densitySel].forEach((el) => {
       el.addEventListener('input', () => previewDraft('custom'));
       el.addEventListener('change', () => previewDraft('custom'));
+    });
+
+    [wmModeSel, wmTextIn, wmLogoUrlIn].forEach((el) => {
+      el.addEventListener('input', () => previewDraft());
+      el.addEventListener('change', () => previewDraft());
+    });
+
+    wmUploadBtn.addEventListener('click', () => wmLogoFile.click());
+    wmClearLogoBtn.addEventListener('click', () => {
+      wmLogoUrlIn.value = '';
+      wmLogoFile.value = '';
+      applyTheme({
+        ...activeTheme,
+        watermarkLogo: '',
+        watermarkMode: wmModeSel.value === 'logo' ? 'name' : wmModeSel.value
+      }, { commit: false });
+      syncInputsFrom(activeTheme);
+      feedbackEl.textContent = 'Logo quitado (guarda para sincronizar con la sala).';
+      feedbackEl.className = 'ts-feedback';
+    });
+
+    wmLogoFile.addEventListener('change', () => {
+      const file = wmLogoFile.files && wmLogoFile.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 260;
+          const maxH = 100;
+          const scale = Math.min(1, maxW / (img.width || maxW), maxH / (img.height || maxH));
+          const w = Math.max(1, Math.round((img.width || maxW) * scale));
+          const h = Math.max(1, Math.round((img.height || maxH) * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.clearRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          let dataUrl = canvas.toDataURL('image/webp', 0.88);
+          if (!dataUrl.startsWith('data:image/webp') || dataUrl.length > 150000) {
+            dataUrl = canvas.toDataURL('image/png');
+          }
+          if (dataUrl.length > 158000) {
+            feedbackEl.textContent = 'La imagen es demasiado pesada; usa un logo más ligero o una URL.';
+            feedbackEl.className = 'ts-feedback is-error';
+            return;
+          }
+          wmLogoUrlIn.value = '';
+          applyTheme({
+            ...activeTheme,
+            watermarkMode: 'logo',
+            watermarkLogo: dataUrl
+          }, { commit: false });
+          syncInputsFrom(activeTheme);
+          feedbackEl.textContent = 'Logo cargado en vista previa (guarda para aplicarlo a toda la sala).';
+          feedbackEl.className = 'ts-feedback';
+        };
+        img.onerror = () => {
+          feedbackEl.textContent = 'No se pudo leer esa imagen. Prueba PNG, JPG o WebP.';
+          feedbackEl.className = 'ts-feedback is-error';
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
     });
 
     wrap.querySelector('#tsCloseBtn').addEventListener('click', () => closeEditor(true));
