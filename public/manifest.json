@@ -1,0 +1,16 @@
+{
+  "name": "RokoPay — Rockola Digital CoDi",
+  "short_name": "RokoPay",
+  "description": "Rockola digital en tiempo real para bares, cafeterías y eventos con pagos instantáneos CoDi.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0b0a",
+  "theme_color": "#ff5a1f",
+  "icons": [
+    {
+      "src": "/assets/rokopay-logo.png",
+      "sizes": "360x360",
+      "type": "image/png"
+    }
+  ]
+}

@@ -15,7 +15,14 @@ let demoPayInFlight = false;
 let lastPaidOrderId = null;
 let currentDisplayedSongs = [];
 
-const HISTORY_KEY = 'rokopay_history_v1';
+const roomMatch = location.pathname.match(/^\/s\/([a-z0-9-]+)/i);
+const roomSlug = roomMatch ? roomMatch[1].toLowerCase() : 'astralx';
+const HISTORY_KEY = `rokopay_history_v1_${roomSlug}`;
+
+const screenLinkEl = document.querySelector('a.screen-link-btn');
+if (screenLinkEl) {
+  screenLinkEl.href = roomSlug === 'astralx' ? '/screen' : `/s/${encodeURIComponent(roomSlug)}/screen`;
+}
 const WS_BACKOFF_MS = [1500, 3000, 5000];
 const MODAL_STATUS_CLASSES = ['is-pending', 'is-sending', 'is-paid', 'is-error'];
 const TOAST_TYPE_CLASSES = ['toast-info', 'toast-success', 'toast-error'];
@@ -362,7 +369,8 @@ async function createCodiOrder(
         artist,
         youtubeId,
         tier: selectedTier,
-        requestedBy
+        requestedBy,
+        room: roomSlug
       })
     });
 
@@ -493,7 +501,8 @@ if (sendPushBtn) {
           youtubeId: pendingSnapshot.youtubeId,
           tier: selectedTier,
           requestedBy,
-          phoneNumber: phone
+          phoneNumber: phone,
+          room: roomSlug
         })
       });
       const data = await parseJsonSafe(res);
@@ -682,7 +691,7 @@ function connectWS() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   let ws;
   try {
-    ws = new WebSocket(`${proto}//${location.host}`);
+    ws = new WebSocket(`${proto}//${location.host}?room=${encodeURIComponent(roomSlug)}`);
   } catch (_) {
     setConnectionBannerVisible(true);
     scheduleReconnect();
@@ -724,6 +733,21 @@ function connectWS() {
 
 function updateStateUI(state) {
   const queue = Array.isArray(state.queue) ? state.queue : [];
+
+  if (state.room?.name && roomSlug !== 'astralx') {
+    document.title = `${state.room.name} — RokoPay`;
+  }
+
+  if (state.pricing) {
+    const normalPriceEl = document.querySelector('#tierNormal .tier-price');
+    const vipPriceEl = document.querySelector('#tierPriority .tier-price');
+    if (normalPriceEl && state.pricing.normal) {
+      normalPriceEl.textContent = `$${Number(state.pricing.normal.amount).toFixed(2)} MXN`;
+    }
+    if (vipPriceEl && state.pricing.priority) {
+      vipPriceEl.textContent = `$${Number(state.pricing.priority.amount).toFixed(2)} MXN`;
+    }
+  }
 
   if (state.pey && modeBadgeEl) {
     isDemoMode = state.pey.mode === 'demo';

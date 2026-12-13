@@ -14,6 +14,14 @@ let hasActiveSession = false;
 const WS_BACKOFF_MS = [1500, 3000, 5000];
 const TOAST_TYPE_CLASSES = ['toast-info', 'toast-success', 'toast-error'];
 
+const roomMatch = location.pathname.match(/^\/s\/([a-z0-9-]+)/i);
+const roomSlug = roomMatch ? roomMatch[1].toLowerCase() : 'astralx';
+
+const mobileLinkEl = document.querySelector('a.tv-control-btn[href="/"]');
+if (mobileLinkEl) {
+  mobileLinkEl.href = roomSlug === 'astralx' ? '/' : `/s/${encodeURIComponent(roomSlug)}`;
+}
+
 const stageTitle = document.getElementById('stageTitle');
 const stageMeta = document.getElementById('stageMeta');
 const idleStage = document.getElementById('idleStage');
@@ -121,7 +129,11 @@ async function advanceToNextSong() {
   hidePlayerOverlay();
   setNextBtnLoading(true);
   try {
-    const res = await fetch('/api/screen/next', { method: 'POST' });
+    const res = await fetch('/api/screen/next', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ room: roomSlug })
+    });
     if (!res.ok) {
       const data = await parseJsonSafe(res);
       showToast(data.error || 'No se pudo avanzar a la siguiente canción', 'error');
@@ -281,7 +293,7 @@ if (unmutePlayBtn) {
 
 async function loadRoomQr() {
   try {
-    const res = await fetch('/api/room-qr');
+    const res = await fetch(`/api/room-qr?room=${encodeURIComponent(roomSlug)}`);
     if (!res.ok) return;
     const data = await parseJsonSafe(res);
     const roomQrImg = document.getElementById('roomQrImg');
@@ -332,6 +344,10 @@ function playYouTube(youtubeId) {
 function renderScreenState(state) {
   const queue = Array.isArray(state.queue) ? state.queue : [];
   hasActiveSession = Boolean(state.nowPlaying || queue.length > 0);
+
+  if (state.room?.name && roomSlug !== 'astralx') {
+    document.title = `${state.room.name} — Pantalla RokoPay`;
+  }
 
   if (state.pey && screenModeBadge) {
     const isDemo = state.pey.mode === 'demo';
@@ -404,7 +420,7 @@ function connectWS() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   let ws;
   try {
-    ws = new WebSocket(`${proto}//${location.host}`);
+    ws = new WebSocket(`${proto}//${location.host}?room=${encodeURIComponent(roomSlug)}`);
   } catch (_) {
     setConnectionBannerVisible(true);
     scheduleReconnect();

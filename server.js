@@ -5,7 +5,8 @@ const express = require('express');
 const { WebSocketServer } = require('ws');
 const QRCode = require('qrcode');
 
-const { RokoQueue, PRICING } = require('./src/queue');
+const db = require('./src/db');
+const { RoomManager } = require('./src/queue');
 const { PeyService } = require('./src/pey');
 const { searchYouTube, extractYouTubeId, fetchYouTubeMeta, parseExternalMusicUrl } = require('./src/youtube');
 
@@ -14,56 +15,53 @@ const app = express();
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
-const rokoQueue = new RokoQueue();
+const roomManager = new RoomManager();
 const peyService = new PeyService();
+const subscribedRooms = new Set();
 
-function sanitizeText(value, maxLen = 220) {
-  return String(value ?? '')
-    .replace(/[\u0000-\u001F\u007F]/g, '')
+function sanitizeText(input, maxLen = 100) {
+  return String(input || '')
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
     .trim()
     .slice(0, maxLen);
 }
 
-function isValidOrderId(id) {
-  return (
-    typeof id === 'string' &&
-    id.length > 0 &&
-    id.length <= 128 &&
-    !/[\u0000-\u001F\u007F]/.test(id)
-  );
+function normalizeSlug(input) {
+  return String(input || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 36);
 }
 
-function resolveTier(rawTier) {
-  const tier = rawTier === undefined ? 'normal' : rawTier;
-  if (typeof tier !== 'string' || !Object.prototype.hasOwnProperty.call(PRICING, tier)) {
-    return null;
-  }
-  return PRICING[tier];
+function ensureRoomSubscription(queue) {
+  if (!queue || subscribedRooms.has(queue.slug)) return;
+  subscribedRooms.add(queue.slug);
+  queue.subscribe((state) => {
+    broadcastToRoom(queue.slug, { type: 'state', data: state });
+  });
 }
 
-function extractWebhookMetadata(payload) {
-  const raw = payload?.metadata?.externalMetadata ?? payload?.metadata ?? null;
-  if (!raw) return null;
-  if (typeof raw === 'string') {
-    try {
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? parsed : null;
-    } catch (_) {
-      return null;
-    }
-  }
-  return typeof raw === 'object' ? raw : null;
+async function getRoomQueueOrThrow(slug = 'astralx') {
+  const clean = normalizeSlug(slug) || 'astralx';
+  const queue = await roomManager.getOrCreateQueue(clean);
+  if (queue) ensureRoomSubscription(queue);
+  return queue;
 }
 
-function hasRecoverableSongMeta(meta) {
-  return Boolean(meta && (meta.title || meta.youtubeId || meta.songId));
-}
-
-function enqueueOrderIfNeeded(order, amountOverride) {
+async function enqueueOrderIfNeeded(order, amountOverride) {
   if (!order || order.enqueued) return null;
   order.enqueued = true;
+
   const meta = order.metadata || {};
-  const added = rokoQueue.enqueuePaidSong({
+  const roomSlug = normalizeSlug(meta.room) || 'astralx';
+  const queue = await getRoomQueueOrThrow(roomSlug);
+  const targetQueue = queue || (await getRoomQueueOrThrow('astralx'));
+
+  const result = targetQueue.enqueuePaidSong({
+    orderId: order.id,
     songId: meta.songId,
     title: meta.title,
     artist: meta.artist,
@@ -74,24 +72,38 @@ function enqueueOrderIfNeeded(order, amountOverride) {
     priority: meta.priority === true || meta.priority === 'true',
     transactionId: order.transactionId
   });
-  if (added) {
-    broadcastEvent('payment_confirmed', { orderId: order.id, song: added });
-  }
-  return added;
+
+  if (!result) return null;
+
+  db.markOrderPaidDb({
+    id: order.id,
+    roomSlug: targetQueue.slug,
+    transactionId: order.transactionId,
+    amount: amountOverride || order.amount,
+    queueStatus: result.queueStatus,
+    metadata: {
+      ...meta,
+      orderType: order.type || 'qr',
+      concept: order.concept,
+      numRef: order.numRef
+    }
+  }).catch((err) => console.error('Error guardando pago en Neon:', err.message));
+
+  broadcastEventToRoom(targetQueue.slug, 'payment_confirmed', {
+    orderId: order.id,
+    song: result.entry
+  });
+
+  return result.entry;
 }
 
 // Webhook de Pey requiere rawBody ANTES de express.json() para verificar firma Standard Webhooks
-app.post('/api/webhooks/pey', express.raw({ type: 'application/json', limit: '64kb' }), (req, res) => {
-  if (!Buffer.isBuffer(req.body)) {
-    return res.status(400).json({ error: 'Invalid webhook payload' });
-  }
-
+app.post('/api/webhooks/pey', express.raw({ type: 'application/json', limit: '64kb' }), async (req, res) => {
   try {
-    const rawBody = req.body.toString('utf8');
-    if (!rawBody.trim()) {
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
       return res.status(400).json({ error: 'Invalid webhook payload' });
     }
-
+    const rawBody = req.body.toString('utf8');
     const { duplicate, event } = peyService.verifyWebhook(rawBody, req.headers);
 
     if (duplicate) {
@@ -102,49 +114,38 @@ app.post('/api/webhooks/pey', express.raw({ type: 'application/json', limit: '64
     const payload = event?.data || event;
 
     if (eventType === 'codi.qr.payment_received' || payload?.codiQrId) {
-      const codiQrId = payload?.codiQrId || payload?.id;
-      if (codiQrId) {
-        let result = peyService.markOrderPaid(codiQrId, payload.transactionId);
-
-        if (!result) {
-          const recoveredMeta = extractWebhookMetadata(payload);
-          if (hasRecoverableSongMeta(recoveredMeta)) {
-            result = peyService.recoverPaidOrder({
-              id: codiQrId,
-              type: 'qr',
-              transactionId: payload.transactionId || codiQrId,
-              amount: payload.amount,
-              metadata: recoveredMeta
-            });
-          }
-        }
-
-        if (result) {
-          enqueueOrderIfNeeded(result.order, payload.amount);
-        }
-      }
-    } else if (eventType === 'codi.pn.payment_received' && (payload?.transactionId || payload?.id)) {
-      const pnId = payload.transactionId || payload.id;
-      let result = peyService.markOrderPaid(pnId, payload.transactionId || pnId);
-      if (!result && payload.id && payload.id !== pnId) {
-        result = peyService.markOrderPaid(payload.id, payload.transactionId || payload.id);
-      }
-
-      if (!result) {
-        const recoveredMeta = extractWebhookMetadata(payload);
-        if (hasRecoverableSongMeta(recoveredMeta)) {
-          result = peyService.recoverPaidOrder({
-            id: pnId,
-            type: 'pn',
-            transactionId: payload.transactionId || pnId,
-            amount: payload.amount,
-            metadata: recoveredMeta
-          });
-        }
-      }
+      const codiQrId = payload.codiQrId || payload.id;
+      const result =
+        peyService.markOrderPaid(codiQrId, payload.transactionId) ||
+        peyService.recoverPaidOrder({
+          orderId: codiQrId,
+          transactionId: payload.transactionId,
+          amount: payload.amount,
+          concept: payload.concept,
+          numRef: payload.numRef,
+          metadata: payload.metadata,
+          type: 'qr'
+        });
 
       if (result) {
-        enqueueOrderIfNeeded(result.order, payload.amount);
+        await enqueueOrderIfNeeded(result.order, payload.amount);
+      }
+    } else if (eventType === 'codi.pn.payment_received' && (payload?.transactionId || payload?.id)) {
+      const txId = payload.transactionId || payload.id;
+      const result =
+        peyService.markOrderPaid(txId, txId) ||
+        peyService.recoverPaidOrder({
+          orderId: txId,
+          transactionId: txId,
+          amount: payload.amount,
+          concept: payload.concept,
+          numRef: payload.numRef,
+          metadata: payload.metadata,
+          type: 'pn'
+        });
+
+      if (result) {
+        await enqueueOrderIfNeeded(result.order, payload.amount);
       }
     }
 
@@ -156,9 +157,19 @@ app.post('/api/webhooks/pey', express.raw({ type: 'application/json', limit: '64
 });
 
 app.use(express.json({ limit: '64kb' }));
+app.use((err, req, res, next) => {
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Solicitud demasiado grande' });
+  }
+  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+    return res.status(400).json({ error: 'JSON inválido' });
+  }
+  return next(err);
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Rutas de vistas principales
+// Rutas de vistas principales y Multi-Salas
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
@@ -167,24 +178,226 @@ app.get('/screen', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'screen.html'));
 });
 
-// Estado inicial y catálogo
-app.get('/api/state', (req, res) => {
-  res.json({
-    ...rokoQueue.getState(),
-    pey: peyService.getModeInfo()
-  });
+app.get('/crear', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'crear.html'));
+});
+
+app.get('/admin', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
+
+app.get('/s/:slug', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+app.get('/s/:slug/screen', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'screen.html'));
+});
+
+app.get('/s/:slug/admin', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
+
+// Estado inicial y keepalive
+app.get('/api/state', async (req, res) => {
+  try {
+    const queue = await getRoomQueueOrThrow(req.query.room || 'astralx');
+    if (!queue) return res.status(404).json({ error: 'Sala no encontrada' });
+    res.json({
+      ...queue.getState(),
+      pey: peyService.getModeInfo()
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'No se pudo cargar la sala' });
+  }
 });
 
 app.get('/api/ping', (req, res) => {
-  res.json({ ok: true, ts: Date.now() });
+  res.json({ ok: true, db: db.isDbEnabled(), ts: Date.now() });
 });
 
-app.get('/api/catalog', (req, res) => {
+app.get('/api/catalog', async (req, res) => {
   const q = sanitizeText(req.query.q, 220);
+  const queue = await getRoomQueueOrThrow(req.query.room || 'astralx');
+  if (!queue) return res.status(404).json({ error: 'Sala no encontrada' });
   res.json({
-    songs: rokoQueue.getCatalog(q),
-    pricing: PRICING
+    songs: queue.getCatalog(q),
+    pricing: queue.pricing
   });
+});
+
+// API Multi-Salas
+app.get('/api/rooms', async (req, res) => {
+  try {
+    const rooms = db.isDbEnabled()
+      ? await db.listRooms()
+      : [
+          {
+            slug: 'astralx',
+            name: 'RokoPay · AstralX',
+            venueType: 'Sala Principal',
+            normalPrice: 0.01,
+            vipPrice: 0.05,
+            totalRevenue: 0,
+            totalSongsPaid: 0
+          }
+        ];
+    res.json({ rooms, dbEnabled: db.isDbEnabled() });
+  } catch (err) {
+    res.status(500).json({ error: 'Error listando salas' });
+  }
+});
+
+app.post('/api/rooms', async (req, res) => {
+  try {
+    const name = sanitizeText(req.body?.name, 48);
+    const venueType = sanitizeText(req.body?.venueType || 'Cafetería / Bar', 32) || 'Cafetería / Bar';
+    const rawSlug = sanitizeText(req.body?.slug || name, 40);
+    const slug = normalizeSlug(rawSlug);
+    const normalPrice = Number(req.body?.normalPrice ?? 0.01);
+    const vipPrice = Number(req.body?.vipPrice ?? 0.05);
+    const adminPin = sanitizeText(req.body?.adminPin || '1234', 12);
+
+    if (!name || name.length < 2) {
+      return res.status(400).json({ error: 'Escribe el nombre de tu negocio o evento' });
+    }
+    if (!slug || slug.length < 2) {
+      return res.status(400).json({ error: 'El identificador de sala debe tener al menos 2 caracteres' });
+    }
+    if (!Number.isFinite(normalPrice) || normalPrice < 0.01 || normalPrice > 5000) {
+      return res.status(400).json({ error: 'Precio normal inválido (mínimo $0.01)' });
+    }
+    if (!Number.isFinite(vipPrice) || vipPrice < normalPrice || vipPrice > 10000) {
+      return res.status(400).json({ error: 'El precio VIP debe ser mayor o igual al normal' });
+    }
+    if (!/^\d{4,8}$/.test(adminPin)) {
+      return res.status(400).json({ error: 'El PIN de dueño debe tener de 4 a 8 dígitos' });
+    }
+
+    if (db.isDbEnabled()) {
+      const existing = await db.getRoom(slug);
+      if (existing) {
+        return res.status(409).json({ error: `Ya existe una sala con el enlace /s/${slug}` });
+      }
+      const created = await db.createRoom({ slug, name, venueType, normalPrice, vipPrice, adminPin });
+      const q = roomManager.createInMemoryQueue(created);
+      ensureRoomSubscription(q);
+      return res.status(201).json({ room: created });
+    }
+
+    if (roomManager.rooms.has(slug)) {
+      return res.status(409).json({ error: `Ya existe una sala con el enlace /s/${slug}` });
+    }
+    const created = { slug, name, venueType, normalPrice, vipPrice };
+    const q = roomManager.createInMemoryQueue(created);
+    ensureRoomSubscription(q);
+    return res.status(201).json({ room: created });
+  } catch (err) {
+    console.error('Error creando sala:', err.message);
+    return res.status(500).json({ error: 'No se pudo crear la sala' });
+  }
+});
+
+async function authorizeAdmin(req, res) {
+  const slug = normalizeSlug(req.params.slug) || 'astralx';
+  const pin = sanitizeText(req.headers['x-admin-pin'] || req.query.pin || req.body?.pin, 16);
+  if (db.isDbEnabled()) {
+    const room = await db.getRoom(slug);
+    if (!room) {
+      res.status(404).json({ error: 'Sala no encontrada' });
+      return null;
+    }
+    if (pin !== room.adminPin) {
+      res.status(401).json({ error: 'PIN incorrecto' });
+      return null;
+    }
+    return room;
+  }
+  if (pin !== '1234') {
+    res.status(401).json({ error: 'PIN incorrecto' });
+    return null;
+  }
+  return { slug, name: 'RokoPay · AstralX', normalPrice: 0.01, vipPrice: 0.05 };
+}
+
+app.get('/api/rooms/:slug/admin', async (req, res) => {
+  try {
+    const room = await authorizeAdmin(req, res);
+    if (!room) return;
+    const queue = await getRoomQueueOrThrow(room.slug);
+    const adminData = db.isDbEnabled()
+      ? await db.getRoomAdminStats(room.slug)
+      : {
+          kpis: {
+            totalRevenue: queue.totalRevenue,
+            todayRevenue: queue.totalRevenue,
+            totalSongsPaid: queue.totalSongsPaid,
+            vipCount: 0,
+            normalCount: queue.totalSongsPaid
+          },
+          recentOrders: [],
+          topSongs: []
+        };
+
+    // Comisiones ahorradas vs terminal bancaria tradicional (~3.5% + IVA = 4.06%)
+    const feesSaved = Number(((adminData.kpis?.totalRevenue || 0) * 0.0406).toFixed(4));
+
+    res.json({
+      room: {
+        slug: room.slug,
+        name: room.name,
+        venueType: room.venueType,
+        normalPrice: queue.pricing.normal.amount,
+        vipPrice: queue.pricing.priority.amount
+      },
+      kpis: {
+        ...adminData.kpis,
+        feesSaved
+      },
+      recentOrders: adminData.recentOrders,
+      topSongs: adminData.topSongs,
+      liveState: queue.getState(),
+      pey: peyService.getModeInfo()
+    });
+  } catch (err) {
+    console.error('Error cargando admin:', err.message);
+    res.status(500).json({ error: 'No se pudo cargar el tablero' });
+  }
+});
+
+app.post('/api/rooms/:slug/pricing', async (req, res) => {
+  try {
+    const room = await authorizeAdmin(req, res);
+    if (!room) return;
+    const normalPrice = Number(req.body?.normalPrice);
+    const vipPrice = Number(req.body?.vipPrice);
+    if (!Number.isFinite(normalPrice) || normalPrice < 0.01 || normalPrice > 5000) {
+      return res.status(400).json({ error: 'Precio normal inválido' });
+    }
+    if (!Number.isFinite(vipPrice) || vipPrice < normalPrice || vipPrice > 10000) {
+      return res.status(400).json({ error: 'Precio VIP inválido' });
+    }
+    if (db.isDbEnabled()) {
+      await db.updateRoomPricing(room.slug, { normalPrice, vipPrice });
+    }
+    const queue = await getRoomQueueOrThrow(room.slug);
+    queue.updatePricing({ normalPrice, vipPrice });
+    res.json({ ok: true, pricing: queue.pricing });
+  } catch (err) {
+    res.status(500).json({ error: 'No se pudieron actualizar los precios' });
+  }
+});
+
+app.post('/api/rooms/:slug/clear', async (req, res) => {
+  try {
+    const room = await authorizeAdmin(req, res);
+    if (!room) return;
+    const queue = await getRoomQueueOrThrow(room.slug);
+    queue.clearQueue();
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'No se pudo limpiar la cola' });
+  }
 });
 
 // Buscador real en YouTube
@@ -200,36 +413,31 @@ app.get('/api/youtube/search', async (req, res) => {
   }
 });
 
-// QR dinámico para que /screen muestre el enlace hacia la vista móvil /
+// QR dinámico para que /screen muestre el enlace hacia la vista móvil de su sala
 app.get('/api/room-qr', async (req, res) => {
   try {
-    let targetUrl;
-    const rawQueryUrl = req.query.url;
-    if (rawQueryUrl !== undefined && String(rawQueryUrl).trim() !== '') {
-      const candidate = String(rawQueryUrl).trim();
-      if (candidate.length > 500 || /[\u0000-\u001F\u007F]/.test(candidate)) {
-        return res.status(400).json({ error: 'URL inválida' });
+    const protocol = req.headers['x-forwarded-proto'] || req.protocol;
+    const host = req.headers['x-forwarded-host'] || req.get('host');
+    const roomSlug = normalizeSlug(req.query.room) || 'astralx';
+    const defaultUrl =
+      roomSlug === 'astralx' ? `${protocol}://${host}/` : `${protocol}://${host}/s/${roomSlug}`;
+    let targetUrl = defaultUrl;
+
+    if (req.query.url) {
+      const rawUrl = String(req.query.url).trim();
+      if (rawUrl.length > 500) {
+        return res.status(400).json({ error: 'URL demasiado larga' });
       }
+      let parsed;
       try {
-        const parsed = new URL(candidate);
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-          return res.status(400).json({ error: 'URL inválida' });
-        }
-        targetUrl = parsed.toString();
+        parsed = new URL(rawUrl);
       } catch (_) {
         return res.status(400).json({ error: 'URL inválida' });
       }
-    } else {
-      const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http')
-        .split(',')[0]
-        .trim()
-        .toLowerCase();
-      const protocol = rawProto === 'https' ? 'https' : 'http';
-      const host = sanitizeText(
-        String(req.headers['x-forwarded-host'] || req.get('host') || `localhost:${PORT}`).split(',')[0],
-        200
-      );
-      targetUrl = `${protocol}://${host}/`;
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return res.status(400).json({ error: 'Protocolo de URL no permitido' });
+      }
+      targetUrl = parsed.toString();
     }
 
     const qrDataUrl = await QRCode.toDataURL(targetUrl, {
@@ -239,44 +447,43 @@ app.get('/api/room-qr', async (req, res) => {
     });
     res.json({ url: targetUrl, qrImage: qrDataUrl });
   } catch (err) {
-    res.status(500).json({ error: 'No se pudo generar el código QR' });
+    res.status(500).json({ error: err.message });
   }
 });
 
-async function resolveSongTrack({ songId, customTitle, customArtist, bodyTitle, bodyArtist, bodyYoutubeId }) {
-  const cleanSongId = sanitizeText(songId, 128);
-  const song = rokoQueue.findSong(cleanSongId);
+async function resolveSongTrack(queue, { songId, customTitle, customArtist, bodyTitle, bodyArtist, bodyYoutubeId }) {
+  const song = queue ? queue.findSong(songId) : null;
   const rawInput = sanitizeText(song?.title || customTitle || bodyTitle, 220);
   if (!rawInput) return null;
 
   let title = rawInput.slice(0, 60);
   let artist = sanitizeText(song?.artist || customArtist || bodyArtist, 50);
   let youtubeId =
-    extractYouTubeId(sanitizeText(bodyYoutubeId, 220)) ||
+    extractYouTubeId(bodyYoutubeId) ||
     extractYouTubeId(rawInput) ||
     song?.youtubeId ||
     null;
 
-  // Si pegaron un enlace directo de YouTube en customTitle, obtener su título y canal reales
   if (youtubeId && (extractYouTubeId(rawInput) || /^https?:\/\//i.test(rawInput))) {
     const meta = await fetchYouTubeMeta(youtubeId);
-    title = sanitizeText(meta.title, 60) || title;
-    if (!artist || artist === 'Pedido especial') artist = sanitizeText(meta.artist, 50);
+    title = meta.title.slice(0, 60);
+    if (!artist || artist === 'Pedido especial') artist = meta.artist.slice(0, 50);
   }
 
-  // Si es enlace de Spotify/otra plataforma o texto sin youtubeId, buscar automáticamente en YouTube
   if (!youtubeId) {
     try {
       const isExtLink = Boolean(parseExternalMusicUrl(rawInput));
-      const searchTerm = isExtLink ? rawInput : [rawInput, artist !== 'Pedido especial' ? artist : ''].filter(Boolean).join(' ');
+      const searchTerm = isExtLink
+        ? rawInput
+        : [rawInput, artist !== 'Pedido especial' ? artist : ''].filter(Boolean).join(' ');
       const results = await searchYouTube(searchTerm);
       if (results.length > 0) {
         youtubeId = results[0].youtubeId;
         if (isExtLink) {
-          title = sanitizeText(results[0].title, 60) || title;
-          artist = sanitizeText(results[0].artist, 50);
+          title = results[0].title.slice(0, 60);
+          artist = results[0].artist.slice(0, 50);
         } else if (!artist || artist === 'Pedido especial') {
-          artist = sanitizeText(results[0].artist, 50);
+          artist = results[0].artist.slice(0, 50);
         }
       }
     } catch (err) {
@@ -285,7 +492,7 @@ async function resolveSongTrack({ songId, customTitle, customArtist, bodyTitle, 
   }
 
   return {
-    songId: song?.id || cleanSongId || (youtubeId ? `yt-${youtubeId}` : `custom-${Date.now()}`),
+    songId: song?.id || sanitizeText(songId, 64) || (youtubeId ? `yt-${youtubeId}` : `custom-${Date.now()}`),
     title,
     artist: artist || 'YouTube',
     youtubeId: youtubeId || '',
@@ -298,21 +505,27 @@ app.post('/api/codi/qr', async (req, res) => {
   try {
     const {
       songId,
-      tier,
+      tier = 'normal',
       requestedBy = 'Anónimo',
       customTitle,
       customArtist,
       title: bodyTitle,
       artist: bodyArtist,
-      youtubeId: bodyYoutubeId
+      youtubeId: bodyYoutubeId,
+      room = 'astralx'
     } = req.body || {};
 
-    const plan = resolveTier(tier);
-    if (!plan) {
+    const roomSlug = normalizeSlug(room) || 'astralx';
+    const queue = await getRoomQueueOrThrow(roomSlug);
+    if (!queue) {
+      return res.status(404).json({ error: 'Sala no encontrada' });
+    }
+
+    if (!Object.prototype.hasOwnProperty.call(queue.pricing, tier)) {
       return res.status(400).json({ error: 'Nivel de prioridad inválido' });
     }
 
-    const track = await resolveSongTrack({
+    const track = await resolveSongTrack(queue, {
       songId,
       customTitle,
       customArtist,
@@ -328,7 +541,8 @@ app.post('/api/codi/qr', async (req, res) => {
       return res.status(404).json({ error: 'No encontramos esa canción en YouTube. Intenta buscarla arriba.' });
     }
 
-    const cleanRequester = sanitizeText(requestedBy, 24) || 'Anónimo';
+    const plan = queue.pricing[tier];
+    const cleanRequestedBy = sanitizeText(requestedBy, 24) || 'Anónimo';
 
     const order = await peyService.createCodiQr({
       amount: plan.amount,
@@ -339,11 +553,13 @@ app.post('/api/codi/qr', async (req, res) => {
         artist: track.artist,
         youtubeId: track.youtubeId,
         coverColor: track.coverColor,
-        requestedBy: cleanRequester,
+        requestedBy: cleanRequestedBy,
         priority: plan.priority,
-        room: 'astralx'
+        room: queue.slug
       }
     });
+
+    db.insertPendingOrder(order).catch((err) => console.error('Error insertando orden QR en Neon:', err.message));
 
     res.status(201).json({
       id: order.id,
@@ -359,8 +575,7 @@ app.post('/api/codi/qr', async (req, res) => {
     });
   } catch (err) {
     console.error('Error creando QR CoDi:', err.message);
-    const status = Number.isInteger(err.statusCode) ? err.statusCode : 502;
-    res.status(status).json({ error: err.message || 'No se pudo generar el QR CoDi' });
+    res.status(err.statusCode || 502).json({ error: err.message });
   }
 });
 
@@ -369,27 +584,33 @@ app.post('/api/codi/pn', async (req, res) => {
   try {
     const {
       songId,
-      tier,
+      tier = 'normal',
       requestedBy = 'Anónimo',
       customTitle,
       customArtist,
       title: bodyTitle,
       artist: bodyArtist,
       youtubeId: bodyYoutubeId,
-      phoneNumber
+      phoneNumber,
+      room = 'astralx'
     } = req.body || {};
 
-    const plan = resolveTier(tier);
-    if (!plan) {
+    const roomSlug = normalizeSlug(room) || 'astralx';
+    const queue = await getRoomQueueOrThrow(roomSlug);
+    if (!queue) {
+      return res.status(404).json({ error: 'Sala no encontrada' });
+    }
+
+    if (!Object.prototype.hasOwnProperty.call(queue.pricing, tier)) {
       return res.status(400).json({ error: 'Nivel de prioridad inválido' });
     }
 
-    const cleanPhone = String(phoneNumber ?? '').replace(/\D/g, '');
+    const cleanPhone = String(phoneNumber || '').replace(/\D/g, '');
     if (!/^\d{10}$/.test(cleanPhone)) {
       return res.status(400).json({ error: 'Ingresa un número celular válido de 10 dígitos' });
     }
 
-    const track = await resolveSongTrack({
+    const track = await resolveSongTrack(queue, {
       songId,
       customTitle,
       customArtist,
@@ -405,7 +626,8 @@ app.post('/api/codi/pn', async (req, res) => {
       return res.status(404).json({ error: 'No encontramos esa canción en YouTube. Intenta buscarla arriba.' });
     }
 
-    const cleanRequester = sanitizeText(requestedBy, 24) || 'Anónimo';
+    const plan = queue.pricing[tier];
+    const cleanRequestedBy = sanitizeText(requestedBy, 24) || 'Anónimo';
 
     const order = await peyService.createCodiPush({
       amount: plan.amount,
@@ -417,11 +639,13 @@ app.post('/api/codi/pn', async (req, res) => {
         artist: track.artist,
         youtubeId: track.youtubeId,
         coverColor: track.coverColor,
-        requestedBy: cleanRequester,
+        requestedBy: cleanRequestedBy,
         priority: plan.priority,
-        room: 'astralx'
+        room: queue.slug
       }
     });
+
+    db.insertPendingOrder(order).catch((err) => console.error('Error insertando orden PN en Neon:', err.message));
 
     res.status(200).json({
       id: order.id,
@@ -438,26 +662,23 @@ app.post('/api/codi/pn', async (req, res) => {
     });
   } catch (err) {
     console.error('Error enviando Notificación Push CoDi:', err.message);
-    const status = Number.isInteger(err.statusCode) ? err.statusCode : 502;
-    res.status(status).json({ error: err.message || 'No se pudo enviar la notificación CoDi' });
+    res.status(err.statusCode || 502).json({ error: err.message });
   }
 });
 
-// Polling de respaldo: consulta si el QR CoDi ya fue pagado
+// Polling de respaldo: consulta si el cobro CoDi ya fue pagado
 app.get('/api/codi/status/:id', async (req, res) => {
-  const orderId = String(req.params.id || '').trim();
-  if (!isValidOrderId(orderId)) {
-    return res.status(400).json({ error: 'ID de cobro inválido' });
-  }
-
   try {
-    const order = await peyService.checkQrStatus(orderId);
+    const id = sanitizeText(req.params.id, 128);
+    if (!id) return res.status(400).json({ error: 'ID inválido' });
+
+    const order = await peyService.checkQrStatus(id);
     if (!order) {
       return res.status(404).json({ error: 'Cobro no encontrado' });
     }
 
     if (order.status === 'PAID') {
-      enqueueOrderIfNeeded(order);
+      await enqueueOrderIfNeeded(order);
     }
 
     res.json({
@@ -467,105 +688,63 @@ app.get('/api/codi/status/:id', async (req, res) => {
       mode: order.mode
     });
   } catch (err) {
-    const status = Number.isInteger(err.statusCode) ? err.statusCode : 502;
-    res.status(status).json({ error: err.message || 'Error consultando estado del cobro' });
+    res.status(err.statusCode || 500).json({ error: err.message });
   }
 });
 
 // Simular pago en Modo Demo (solo disponible cuando peyService.isDemoMode === true)
-app.post('/api/codi/demo-pay/:id', (req, res) => {
+app.post('/api/codi/demo-pay/:id', async (req, res) => {
   if (!peyService.isDemoMode) {
     return res.status(403).json({ error: 'Simulación deshabilitada en modo producción' });
   }
-  const orderId = String(req.params.id || '').trim();
-  if (!isValidOrderId(orderId)) {
-    return res.status(400).json({ error: 'ID de cobro inválido' });
-  }
-  const result = peyService.markOrderPaid(orderId, `demo_tx_${Date.now()}`);
+  const id = sanitizeText(req.params.id, 128);
+  if (!id) return res.status(400).json({ error: 'ID inválido' });
+
+  const result = peyService.markOrderPaid(id, `demo_tx_${Date.now()}`);
   if (!result) {
     return res.status(404).json({ error: 'Cobro demo no encontrado' });
   }
   const { order } = result;
-  enqueueOrderIfNeeded(order);
+  await enqueueOrderIfNeeded(order);
   res.json({ ok: true, status: 'PAID', transactionId: order.transactionId });
 });
 
 // Controles de pantalla del local (siguiente canción)
-app.post('/api/screen/next', (req, res) => {
-  const next = rokoQueue.skipCurrent();
+app.post('/api/screen/next', async (req, res) => {
+  const roomSlug = normalizeSlug(req.body?.room || req.query.room) || 'astralx';
+  const queue = await getRoomQueueOrThrow(roomSlug);
+  if (!queue) return res.status(404).json({ error: 'Sala no encontrada' });
+  const next = queue.skipCurrent();
   res.json({ ok: true, nowPlaying: next });
 });
 
-// Manejo limpio de JSON inválido y payloads demasiado grandes
-app.use((err, req, res, next) => {
-  if (err && err.type === 'entity.too.large') {
-    return res.status(413).json({ error: 'Solicitud demasiado grande' });
-  }
-  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
-    return res.status(400).json({ error: 'JSON inválido' });
-  }
-  if (err) {
-    console.error('Error HTTP no controlado:', err.message);
-    return res.status(500).json({ error: 'Error interno del servidor' });
-  }
-  return next();
-});
-
-// WebSockets: sincronización en tiempo real + heartbeat y limpieza de sockets muertos
-function broadcast(payload) {
+// WebSockets por sala: sincronización en tiempo real + heartbeat
+function broadcastToRoom(roomSlug, payload) {
+  const target = normalizeSlug(roomSlug) || 'astralx';
   const msg = JSON.stringify(payload);
   for (const client of wss.clients) {
-    if (client.readyState === 1) {
+    if (client.readyState === 1 && client.roomSlug === target) {
       try {
         client.send(msg);
-      } catch (_) {
-        try {
-          client.terminate();
-        } catch (_) {}
-      }
+      } catch (_) {}
     }
   }
 }
 
-function broadcastEvent(event, data) {
-  broadcast({ type: 'event', event, data });
+function broadcastEventToRoom(roomSlug, event, data) {
+  broadcastToRoom(roomSlug, { type: 'event', event, data });
 }
 
-rokoQueue.subscribe((state) => {
-  broadcast({ type: 'state', data: state });
-});
-
-wss.on('connection', (ws) => {
-  ws.isAlive = true;
-  ws.on('pong', () => {
-    ws.isAlive = true;
-  });
-  ws.on('error', () => {});
-
-  try {
-    ws.send(
-      JSON.stringify({
-        type: 'state',
-        data: { ...rokoQueue.getState(), pey: peyService.getModeInfo() }
-      })
-    );
-  } catch (_) {}
-});
-
 const wsHeartbeat = setInterval(() => {
-  for (const client of wss.clients) {
-    if (client.isAlive === false) {
-      client.terminate();
+  for (const ws of wss.clients) {
+    if (ws.isAlive === false) {
+      ws.terminate();
       continue;
     }
-    client.isAlive = false;
+    ws.isAlive = false;
     try {
-      client.ping();
-    } catch (_) {
-      try {
-        client.terminate();
-      } catch (_) {}
-    }
+      ws.ping();
+    } catch (_) {}
   }
 }, 30000);
 wsHeartbeat.unref();
@@ -574,9 +753,51 @@ wss.on('close', () => {
   clearInterval(wsHeartbeat);
 });
 
-server.listen(PORT, () => {
-  const info = peyService.getModeInfo();
-  console.log(`🎵 RokoPay activo en http://localhost:${PORT}`);
-  console.log(`📺 Pantalla del local: http://localhost:${PORT}/screen`);
-  console.log(`💳 Modo Pey/CoDi: ${info.mode.toUpperCase()}`);
+wss.on('connection', async (ws, req) => {
+  ws.isAlive = true;
+  ws.on('pong', () => {
+    ws.isAlive = true;
+  });
+  ws.on('error', () => {});
+
+  let roomSlug = 'astralx';
+  try {
+    const parsedUrl = new URL(req.url || '/', 'http://localhost');
+    roomSlug = normalizeSlug(parsedUrl.searchParams.get('room')) || 'astralx';
+  } catch (_) {}
+
+  ws.roomSlug = roomSlug;
+
+  try {
+    const queue = await getRoomQueueOrThrow(roomSlug);
+    if (!queue) {
+      ws.send(JSON.stringify({ type: 'error', error: 'Sala no encontrada' }));
+      return;
+    }
+    ws.send(
+      JSON.stringify({
+        type: 'state',
+        data: { ...queue.getState(), pey: peyService.getModeInfo() }
+      })
+    );
+  } catch (_) {}
 });
+
+async function startServer() {
+  try {
+    const dbOk = await db.initDb();
+    await getRoomQueueOrThrow('astralx');
+    server.listen(PORT, () => {
+      const info = peyService.getModeInfo();
+      console.log(`🎵 RokoPay activo en http://localhost:${PORT}`);
+      console.log(`📺 Pantalla del local: http://localhost:${PORT}/screen`);
+      console.log(`🗄️  Base de datos Neon: ${dbOk ? 'CONECTADA' : 'MEMORIA (sin DATABASE_URL)'}`);
+      console.log(`💳 Modo Pey/CoDi: ${info.mode.toUpperCase()}`);
+    });
+  } catch (err) {
+    console.error('Error iniciando servidor:', err.message);
+    process.exit(1);
+  }
+}
+
+startServer();

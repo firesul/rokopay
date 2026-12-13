@@ -1,114 +1,36 @@
-// Gestión de catálogo, cola de reproducción en tiempo real y prioridad
+// Gestión de catálogo, cola de reproducción multi-sala en tiempo real, prioridad VIP y persistencia Neon
+const db = require('./db');
 
 const DEFAULT_CATALOG = [
-  {
-    id: 'song-1',
-    title: 'La Chona',
-    artist: 'Los Tucanes de Tijuana',
-    durationSec: 205,
-    youtubeId: '5w3Q6eC0R2E',
-    coverColor: '#ff007a',
-    genre: 'Fiesta'
-  },
-  {
-    id: 'song-2',
-    title: 'El Sonidito',
-    artist: 'Hechizeros Band',
-    durationSec: 210,
-    youtubeId: 'x47NYUbtYb0',
-    coverColor: '#00f5d4',
-    genre: 'Cumbia'
-  },
-  {
-    id: 'song-3',
-    title: 'Eres',
-    artist: 'Café Tacvba',
-    durationSec: 268,
-    youtubeId: '98Akpf1ph2o',
-    coverColor: '#fee440',
-    genre: 'Rock MX'
-  },
-  {
-    id: 'song-4',
-    title: 'Cómo Te Voy a Olvidar',
-    artist: 'Los Ángeles Azules',
-    durationSec: 256,
-    youtubeId: 'n3B0z7hV2lQ',
-    coverColor: '#9b5de5',
-    genre: 'Cumbia'
-  },
-  {
-    id: 'song-5',
-    title: 'Lamento Boliviano',
-    artist: 'Enanitos Verdes',
-    durationSec: 223,
-    youtubeId: 'khbDnL432wU',
-    coverColor: '#00bbf9',
-    genre: 'Rock'
-  },
-  {
-    id: 'song-6',
-    title: '17 Años',
-    artist: 'Los Ángeles Azules',
-    durationSec: 242,
-    youtubeId: 'J1a2Q6x4N3E',
-    coverColor: '#f15bb5',
-    genre: 'Cumbia'
-  },
-  {
-    id: 'song-7',
-    title: 'Rayando el Sol',
-    artist: 'Maná',
-    durationSec: 254,
-    youtubeId: 'AV-oX512u3E',
-    coverColor: '#ff9f1c',
-    genre: 'Rock MX'
-  },
-  {
-    id: 'song-8',
-    title: 'Querida',
-    artist: 'Juan Gabriel',
-    durationSec: 325,
-    youtubeId: 'B5nX7g5n2mM',
-    coverColor: '#e63946',
-    genre: 'Clásicos'
-  }
+  { id: 'song-1', title: 'La Chona', artist: 'Los Tucanes de Tijuana', durationSec: 205, youtubeId: '5w3Q6eC0R2E', coverColor: '#ff5a1f', genre: 'Fiesta' },
+  { id: 'song-2', title: 'El Sonidito', artist: 'Hechizeros Band', durationSec: 210, youtubeId: 'x47NYUbtYb0', coverColor: '#10b981', genre: 'Cumbia' },
+  { id: 'song-3', title: 'Eres', artist: 'Café Tacvba', durationSec: 268, youtubeId: '98Akpf1ph2o', coverColor: '#f59e0b', genre: 'Rock MX' }
 ];
 
-const PRICING = {
+const DEFAULT_PRICING = {
   normal: { label: 'Normal', amount: 0.01, priority: false },
-  priority: { label: 'Prioridad VIP ⚡', amount: 0.05, priority: true }
+  priority: { label: 'Prioridad VIP', amount: 0.05, priority: true }
 };
 
-const MAX_SEEN_TRANSACTIONS = 2000;
-
-function sanitizeQueueText(value, maxLen) {
-  return String(value ?? '')
-    .replace(/[\u0000-\u001F\u007F]/g, '')
-    .trim()
-    .slice(0, maxLen);
-}
+const MAX_SEEN_TX_IDS = 2000;
 
 class RokoQueue {
-  constructor() {
+  constructor(roomConfig = {}) {
+    this.slug = roomConfig.slug || 'astralx';
+    this.name = roomConfig.name || 'RokoPay · AstralX';
+    this.venueType = roomConfig.venueType || 'Sala Principal';
+    this.pricing = {
+      normal: { label: 'Normal', amount: Number(roomConfig.normalPrice) || 0.01, priority: false },
+      priority: { label: 'Prioridad VIP', amount: Number(roomConfig.vipPrice) || 0.05, priority: true }
+    };
     this.catalog = [...DEFAULT_CATALOG];
     this.queue = [];
     this.nowPlaying = null;
     this.history = [];
-    this.totalRevenue = 0;
-    this.totalSongsPaid = 0;
-    this.listeners = new Set();
+    this.totalRevenue = Number(roomConfig.totalRevenue) || 0;
+    this.totalSongsPaid = Number(roomConfig.totalSongsPaid) || 0;
     this.seenTransactionIds = new Set();
-  }
-
-  _recordTransactionId(txId) {
-    if (!txId) return;
-    this.seenTransactionIds.add(txId);
-    while (this.seenTransactionIds.size > MAX_SEEN_TRANSACTIONS) {
-      const oldest = this.seenTransactionIds.values().next().value;
-      if (oldest === undefined) break;
-      this.seenTransactionIds.delete(oldest);
-    }
+    this.listeners = new Set();
   }
 
   subscribe(fn) {
@@ -123,8 +45,53 @@ class RokoQueue {
     }
   }
 
+  updatePricing({ normalPrice, vipPrice }) {
+    this.pricing.normal.amount = Number(normalPrice);
+    this.pricing.priority.amount = Number(vipPrice);
+    this.notify();
+  }
+
+  hydrateFromSnapshot(snapshot) {
+    if (!snapshot) return;
+    if (snapshot.room) {
+      this.name = snapshot.room.name;
+      this.venueType = snapshot.room.venueType || this.venueType;
+      this.pricing.normal.amount = Number(snapshot.room.normalPrice) || 0.01;
+      this.pricing.priority.amount = Number(snapshot.room.vipPrice) || 0.05;
+    }
+    if (snapshot.stats) {
+      this.totalRevenue = Number(snapshot.stats.totalRevenue) || 0;
+      this.totalSongsPaid = Number(snapshot.stats.totalSongsPaid) || 0;
+    }
+    this.queue = [];
+    this.nowPlaying = null;
+    for (const row of snapshot.activeRows || []) {
+      const entry = {
+        queueId: row.id,
+        orderId: row.id,
+        songId: row.songId || `yt-${row.youtubeId}`,
+        title: row.title,
+        artist: row.artist,
+        youtubeId: row.youtubeId,
+        coverColor: '#ff5a1f',
+        durationSec: 210,
+        requestedBy: row.requestedBy || 'Anónimo',
+        amount: Number(row.amount) || 0.01,
+        priority: Boolean(row.priority),
+        transactionId: row.transactionId || null,
+        addedAt: row.paidAt || new Date().toISOString()
+      };
+      if (entry.transactionId) this._rememberTx(entry.transactionId);
+      if (row.queueStatus === 'PLAYING' && !this.nowPlaying) {
+        this.nowPlaying = { ...entry, startedAt: Date.now() };
+      } else {
+        this.queue.push(entry);
+      }
+    }
+  }
+
   getCatalog(query = '') {
-    const q = sanitizeQueueText(query, 220).toLowerCase();
+    const q = query.trim().toLowerCase();
     if (!q) return this.catalog;
     return this.catalog.filter(
       (s) =>
@@ -138,44 +105,47 @@ class RokoQueue {
     return this.catalog.find((s) => s.id === songId) || null;
   }
 
-  /**
-   * Agrega una canción pagada a la cola.
-   * Si es prioridad, se inserta antes de las canciones normales (después de otras VIP ya en espera).
-   */
-  enqueuePaidSong({ songId, title, artist, youtubeId, coverColor, requestedBy, amount, priority, transactionId }) {
-    const cleanTxId = sanitizeQueueText(transactionId, 128) || null;
+  _rememberTx(txId) {
+    this.seenTransactionIds.add(txId);
+    if (this.seenTransactionIds.size > MAX_SEEN_TX_IDS) {
+      const oldest = this.seenTransactionIds.values().next().value;
+      this.seenTransactionIds.delete(oldest);
+    }
+  }
+
+  enqueuePaidSong({ orderId, songId, title, artist, youtubeId, coverColor, requestedBy, amount, priority, transactionId }) {
+    const cleanTxId = transactionId ? String(transactionId).trim() : null;
     if (cleanTxId && this.seenTransactionIds.has(cleanTxId)) {
       return null;
     }
+    if (cleanTxId) {
+      this._rememberTx(cleanTxId);
+    }
 
     const baseSong = this.findSong(songId);
-    const parsedAmount = Number(amount);
-    const safeAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0.01;
-
     const entry = {
-      queueId: `q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      songId: sanitizeQueueText(songId, 128) || `custom-${Date.now()}`,
-      title: sanitizeQueueText(title, 60) || baseSong?.title || 'Canción solicitada',
-      artist: sanitizeQueueText(artist, 50) || baseSong?.artist || 'Artista invitado',
-      youtubeId: sanitizeQueueText(youtubeId, 32) || baseSong?.youtubeId || '5w3Q6eC0R2E',
-      coverColor: sanitizeQueueText(coverColor, 32) || baseSong?.coverColor || '#00f5d4',
+      queueId: orderId || `q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      orderId: orderId || null,
+      songId: songId || `custom-${Date.now()}`,
+      title: title || baseSong?.title || 'Canción solicitada',
+      artist: artist || baseSong?.artist || 'Artista invitado',
+      youtubeId: youtubeId || baseSong?.youtubeId || '5w3Q6eC0R2E',
+      coverColor: coverColor || baseSong?.coverColor || '#ff5a1f',
       durationSec: baseSong?.durationSec || 210,
-      requestedBy: sanitizeQueueText(requestedBy, 24) || 'Anónimo',
-      amount: safeAmount,
+      requestedBy: (requestedBy || 'Anónimo').slice(0, 24),
+      amount: Number(amount) || 0.01,
       priority: Boolean(priority),
       transactionId: cleanTxId,
       addedAt: new Date().toISOString()
     };
 
-    if (cleanTxId) {
-      this._recordTransactionId(cleanTxId);
-    }
-
     this.totalRevenue = Number((this.totalRevenue + entry.amount).toFixed(2));
     this.totalSongsPaid += 1;
 
+    let queueStatus = 'WAITING';
     if (!this.nowPlaying) {
       this.nowPlaying = { ...entry, startedAt: Date.now() };
+      queueStatus = 'PLAYING';
     } else if (entry.priority) {
       const firstNormalIdx = this.queue.findIndex((item) => !item.priority);
       if (firstNormalIdx === -1) {
@@ -188,22 +158,41 @@ class RokoQueue {
     }
 
     this.notify();
-    return entry;
+    return { entry, queueStatus };
   }
 
   skipCurrent() {
-    if (this.nowPlaying) {
-      this.history.unshift({ ...this.nowPlaying, finishedAt: new Date().toISOString() });
+    const finished = this.nowPlaying;
+    if (finished) {
+      this.history.unshift({ ...finished, finishedAt: new Date().toISOString() });
       if (this.history.length > 15) this.history.pop();
+      if (finished.orderId) {
+        db.setQueueStatusDb(finished.orderId, 'DONE').catch(() => {});
+      }
     }
     const next = this.queue.shift() || null;
     this.nowPlaying = next ? { ...next, startedAt: Date.now() } : null;
+    if (next && next.orderId) {
+      db.setQueueStatusDb(next.orderId, 'PLAYING').catch(() => {});
+    }
     this.notify();
     return this.nowPlaying;
   }
 
+  clearQueue() {
+    this.queue = [];
+    this.nowPlaying = null;
+    db.clearRoomQueueDb(this.slug).catch(() => {});
+    this.notify();
+  }
+
   getState() {
     return {
+      room: {
+        slug: this.slug,
+        name: this.name,
+        venueType: this.venueType
+      },
       nowPlaying: this.nowPlaying,
       queue: this.queue,
       history: this.history.slice(0, 5),
@@ -212,9 +201,58 @@ class RokoQueue {
         totalSongsPaid: this.totalSongsPaid,
         queueLength: this.queue.length
       },
-      pricing: PRICING
+      pricing: this.pricing
     };
   }
 }
 
-module.exports = { RokoQueue, PRICING };
+class RoomManager {
+  constructor() {
+    this.rooms = new Map();
+    this.loading = new Map();
+  }
+
+  async getOrCreateQueue(slug = 'astralx') {
+    const cleanSlug = String(slug || 'astralx').toLowerCase().trim() || 'astralx';
+    if (this.rooms.has(cleanSlug)) {
+      return this.rooms.get(cleanSlug);
+    }
+
+    if (this.loading.has(cleanSlug)) {
+      return this.loading.get(cleanSlug);
+    }
+
+    const loadPromise = (async () => {
+      if (db.isDbEnabled()) {
+        const snapshot = await db.loadRoomSnapshot(cleanSlug);
+        if (!snapshot) return null;
+        const q = new RokoQueue({ slug: cleanSlug });
+        q.hydrateFromSnapshot(snapshot);
+        this.rooms.set(cleanSlug, q);
+        return q;
+      }
+
+      if (cleanSlug === 'astralx') {
+        const q = new RokoQueue({ slug: 'astralx' });
+        this.rooms.set('astralx', q);
+        return q;
+      }
+      return null;
+    })();
+
+    this.loading.set(cleanSlug, loadPromise);
+    try {
+      return await loadPromise;
+    } finally {
+      this.loading.delete(cleanSlug);
+    }
+  }
+
+  createInMemoryQueue(roomConfig) {
+    const q = new RokoQueue(roomConfig);
+    this.rooms.set(q.slug, q);
+    return q;
+  }
+}
+
+module.exports = { RokoQueue, RoomManager, PRICING: DEFAULT_PRICING };

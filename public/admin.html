@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RokoPay — Panel del Dueño</title>
+  <link rel="icon" type="image/png" href="/assets/rokopay-logo.png" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Zen+Dots&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .admin-wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 64px; }
+    .pin-gate { max-width: 400px; margin: 64px auto; text-align: center; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }
+    @media (max-width: 900px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 520px) { .kpi-grid { grid-template-columns: 1fr; } }
+    .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+    .kpi-val { font-family: var(--mono); font-size: 1.45rem; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .admin-cols { display: grid; grid-template-columns: 1.35fr 0.65fr; gap: 18px; align-items: start; }
+    @media (max-width: 960px) { .admin-cols { grid-template-columns: 1fr; } }
+    .log-feed { background: #09090b; border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-family: var(--mono); font-size: 0.78rem; min-height: 150px; max-height: 230px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+    .audit-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    .audit-table th { text-align: left; font-family: var(--mono); font-size: 0.7rem; color: var(--muted); text-transform: uppercase; padding: 8px 6px; border-bottom: 1px solid var(--border-strong); }
+    .audit-table td { padding: 9px 6px; border-bottom: 1px dotted var(--border); }
+    .top-song-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px dotted var(--border); font-size: 0.86rem; }
+    .top-song-row:last-child { border-bottom: none; }
+  </style>
+</head>
+<body>
+  <div id="appToast" class="toast" role="status" aria-live="polite"></div>
+
+  <div class="admin-wrap">
+    <div class="header">
+      <div style="display:flex; align-items:center; gap:12px;">
+        <a href="/" class="logo" style="text-decoration:none;">
+          <img src="/assets/rokopay-logo.png" alt="RokoPay" class="logo-mark" />
+          <span>RokoPay</span>
+        </a>
+        <span id="roomBadge" class="badge badge-live">Panel Dueño</span>
+      </div>
+      <div class="header-actions">
+        <a id="navClient" href="/" class="btn btn-ghost btn-compact">Vista Cliente</a>
+        <a id="navScreen" href="/screen" class="btn btn-ghost btn-compact">Pantalla TV</a>
+        <a href="/crear" class="btn btn-ghost btn-compact">Crear Sala</a>
+      </div>
+    </div>
+
+    <div id="pinGate" class="card pin-gate">
+      <div class="deck-kicker" style="margin-bottom:8px;">ACCESO DE DUEÑO / DJ</div>
+      <h2 style="font-size:1.25rem; margin-bottom:6px;">Ingresa el PIN de la sala</h2>
+      <p style="font-size:0.84rem; color:var(--muted); margin-bottom:14px;">(En la sala demo <code>astralx</code> el PIN es <code>1234</code>)</p>
+      <form id="pinForm" style="display:flex; flex-direction:column; gap:10px;">
+        <input id="pinInput" class="input" type="password" inputmode="numeric" maxlength="8" placeholder="PIN (ej. 1234)" required />
+        <div id="pinError" class="inline-error" role="alert"></div>
+        <button class="btn btn-primary" type="submit">Entrar al tablero</button>
+      </form>
+    </div>
+
+    <div id="dashboardContent" style="display:none;">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="telemetry-label">Cobrado Hoy (CoDi)</div>
+          <div id="kpiToday" class="kpi-val" style="color:var(--codi-bright);">$0.00 MXN</div>
+        </div>
+        <div class="kpi-card">
+          <div class="telemetry-label">Total Histórico</div>
+          <div id="kpiTotal" class="kpi-val">$0.00 MXN</div>
+        </div>
+        <div class="kpi-card">
+          <div class="telemetry-label">Comisión Ahorrada vs Tarjeta</div>
+          <div id="kpiSaved" class="kpi-val" style="color:var(--accent);">$0.00 MXN</div>
+        </div>
+        <div class="kpi-card">
+          <div class="telemetry-label">Pedidos Pagados (VIP)</div>
+          <div id="kpiCount" class="kpi-val" style="color:var(--gold);">0 (0 VIP)</div>
+        </div>
+      </div>
+
+      <div class="admin-cols">
+        <div style="display:flex; flex-direction:column; gap:16px;">
+          <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <div class="deck-kicker">EN VIVO · ESCUCHANDO PEY</div>
+              <span class="badge badge-live">WebSocket</span>
+            </div>
+            <div id="liveFeed" class="log-feed">
+              <div style="color:var(--muted);">Esperando eventos de pago CoDi en tiempo real...</div>
+            </div>
+          </div>
+
+          <div class="card" style="overflow-x:auto;">
+            <div class="deck-kicker" style="margin-bottom:10px;">HISTORIAL DE COBROS CODI (NEON POSTGRESQL)</div>
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>Canción</th>
+                  <th>Solicitante</th>
+                  <th>Tipo</th>
+                  <th>Monto</th>
+                  <th>Ref / Tx</th>
+                </tr>
+              </thead>
+              <tbody id="ordersTableBody">
+                <tr><td colspan="5" style="color:var(--muted); text-align:center;">Sin pagos registrados aún.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:16px;">
+          <div class="card">
+            <div class="deck-kicker" style="margin-bottom:10px;">CONTROLES DE DJ Y PRECIOS</div>
+            <div style="display:flex; gap:8px; margin-bottom:14px;">
+              <button id="adminNextBtn" class="btn btn-primary" type="button" style="flex:1;">Siguiente canción</button>
+              <button id="adminClearBtn" class="btn btn-ghost" type="button">Limpiar cola</button>
+            </div>
+            <form id="pricingForm" style="display:flex; flex-direction:column; gap:10px; border-top:1px dotted var(--border); padding-top:12px;">
+              <div>
+                <label class="field-label" for="adminNormalPrice">Precio Normal (MXN)</label>
+                <input id="adminNormalPrice" class="input" type="number" step="0.01" min="0.01" required />
+              </div>
+              <div>
+                <label class="field-label" for="adminVipPrice">Precio VIP (MXN)</label>
+                <input id="adminVipPrice" class="input" type="number" step="0.01" min="0.01" required />
+              </div>
+              <button class="btn btn-cyan" type="submit">Actualizar precios en vivo</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="deck-kicker" style="margin-bottom:10px;">TOP CANCIONES MÁS PEDIDAS</div>
+            <div id="topSongsList">
+              <div style="color:var(--muted); font-size:0.86rem;">Sin datos aún.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const roomMatch = location.pathname.match(/^\/s\/([a-z0-9-]+)/i);
+    const roomSlug = roomMatch ? roomMatch[1].toLowerCase() : 'astralx';
+    let currentPin = sessionStorage.getItem('rokopay_pin_' + roomSlug) || '';
+
+    const navClient = document.getElementById('navClient');
+    const navScreen = document.getElementById('navScreen');
+    if (roomSlug !== 'astralx') {
+      navClient.href = '/s/' + encodeURIComponent(roomSlug);
+      navScreen.href = '/s/' + encodeURIComponent(roomSlug) + '/screen';
+    }
+
+    const pinGate = document.getElementById('pinGate');
+    const dashboard = document.getElementById('dashboardContent');
+    const pinError = document.getElementById('pinError');
+    const liveFeed = document.getElementById('liveFeed');
+    const toastEl = document.getElementById('appToast');
+
+    function showToast(msg, type = 'info') {
+      toastEl.className = 'toast show toast-' + type;
+      toastEl.textContent = msg;
+      setTimeout(() => toastEl.classList.remove('show'), 3500);
+    }
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function pushLog(line, color = 'var(--text)') {
+      const div = document.createElement('div');
+      div.style.color = color;
+      const t = new Date().toLocaleTimeString('es-MX', { hour12: false });
+      div.textContent = `[${t}] ${line}`;
+      liveFeed.prepend(div);
+    }
+
+    async function loadDashboard() {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/admin`, {
+        headers: { 'x-admin-pin': currentPin }
+      });
+      if (res.status === 401) {
+        sessionStorage.removeItem('rokopay_pin_' + roomSlug);
+        pinGate.style.display = 'block';
+        dashboard.style.display = 'none';
+        return false;
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'Error cargando tablero', 'error');
+        return false;
+      }
+
+      pinGate.style.display = 'none';
+      dashboard.style.display = 'block';
+      document.getElementById('roomBadge').textContent = data.room.name;
+      document.getElementById('kpiToday').textContent = `$${Number(data.kpis.todayRevenue).toFixed(2)} MXN`;
+      document.getElementById('kpiTotal').textContent = `$${Number(data.kpis.totalRevenue).toFixed(2)} MXN`;
+      document.getElementById('kpiSaved').textContent = `$${Number(data.kpis.feesSaved).toFixed(2)} MXN`;
+      document.getElementById('kpiCount').textContent = `${data.kpis.totalSongsPaid} (${data.kpis.vipCount} VIP)`;
+      document.getElementById('adminNormalPrice').value = data.room.normalPrice;
+      document.getElementById('adminVipPrice').value = data.room.vipPrice;
+
+      const tbody = document.getElementById('ordersTableBody');
+      if (!data.recentOrders.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted); text-align:center;">Sin pagos registrados aún.</td></tr>';
+      } else {
+        tbody.innerHTML = data.recentOrders.map(o => `
+          <tr>
+            <td><strong>${esc(o.title)}</strong><br/><span style="color:var(--muted); font-size:0.76rem;">${esc(o.artist)}</span></td>
+            <td>${esc(o.requestedBy)}</td>
+            <td><span class="badge ${o.priority ? 'badge-vip' : 'badge-demo'}">${o.orderType.toUpperCase()} · ${o.priority ? 'VIP' : 'Normal'}</span></td>
+            <td style="font-family:var(--mono);">$${Number(o.amount).toFixed(2)}</td>
+            <td style="font-family:var(--mono); font-size:0.74rem; color:var(--muted);">${esc(o.numRef || '')} · ${esc((o.transactionId || '').slice(0, 10))}</td>
+          </tr>`).join('');
+      }
+
+      const topList = document.getElementById('topSongsList');
+      if (!data.topSongs.length) {
+        topList.innerHTML = '<div style="color:var(--muted); font-size:0.86rem;">Sin datos aún.</div>';
+      } else {
+        topList.innerHTML = data.topSongs.map((t, i) => `
+          <div class="top-song-row">
+            <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">#${i + 1} ${esc(t.title)}</span>
+            <span style="font-family:var(--mono); color:var(--codi-bright); flex-shrink:0;">${t.plays}x · $${Number(t.revenue).toFixed(2)}</span>
+          </div>`).join('');
+      }
+      return true;
+    }
+
+    document.getElementById('pinForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      pinError.classList.remove('is-visible');
+      currentPin = document.getElementById('pinInput').value.trim();
+      const ok = await loadDashboard();
+      if (ok) {
+        sessionStorage.setItem('rokopay_pin_' + roomSlug, currentPin);
+        connectAdminWS();
+      } else {
+        pinError.textContent = 'PIN incorrecto';
+        pinError.classList.add('is-visible');
+      }
+    });
+
+    document.getElementById('adminNextBtn').addEventListener('click', async () => {
+      await fetch('/api/screen/next', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ room: roomSlug })
+      });
+      showToast('Canción avanzada', 'info');
+      pushLog('DJ avanzó a la siguiente canción', 'var(--gold)');
+      loadDashboard();
+    });
+
+    document.getElementById('adminClearBtn').addEventListener('click', async () => {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/clear`, {
+        method: 'POST',
+        headers: { 'x-admin-pin': currentPin }
+      });
+      if (res.ok) {
+        showToast('Cola limpiada', 'info');
+        pushLog('Cola limpiada por el dueño', 'var(--muted)');
+        loadDashboard();
+      }
+    });
+
+    document.getElementById('pricingForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/pricing`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-pin': currentPin },
+        body: JSON.stringify({
+          normalPrice: Number(document.getElementById('adminNormalPrice').value),
+          vipPrice: Number(document.getElementById('adminVipPrice').value)
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showToast('Precios actualizados en vivo', 'success');
+        pushLog(`Precios actualizados: Normal $${data.pricing.normal.amount} / VIP $${data.pricing.priority.amount}`, 'var(--codi-bright)');
+      } else {
+        showToast(data.error || 'Error actualizando precios', 'error');
+      }
+    });
+
+    function connectAdminWS() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${location.host}?room=${encodeURIComponent(roomSlug)}`);
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data);
+          if (msg.type === 'event' && msg.event === 'payment_confirmed') {
+            const s = msg.data?.song;
+            if (s) {
+              pushLog(`✔ Pago CoDi $${Number(s.amount).toFixed(2)} (${s.priority ? 'VIP' : 'Normal'}) — ${s.title} por ${s.requestedBy}`, 'var(--codi-bright)');
+              loadDashboard();
+            }
+          }
+        } catch (_) {}
+      };
+    }
+
+    if (currentPin) {
+      loadDashboard().then((ok) => { if (ok) connectAdminWS(); });
+    }
+  </script>
+</body>
+</html>

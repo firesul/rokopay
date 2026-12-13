@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RokoPay — Crea una rockola CoDi para tu negocio</title>
+  <link rel="icon" type="image/png" href="/assets/rokopay-logo.png" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Zen+Dots&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .saas-wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 72px; }
+    .saas-grid { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 24px; align-items: start; }
+    @media (max-width: 860px) { .saas-grid { grid-template-columns: 1fr; } }
+    .saas-hero { margin-bottom: 22px; }
+    .saas-hero h1 { font-size: clamp(1.5rem, 2.8vw, 2.2rem); line-height: 1.15; margin: 8px 0; }
+    .saas-hero p { color: var(--muted); max-width: 68ch; font-size: 0.95rem; }
+    .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 520px) { .form-grid-2 { grid-template-columns: 1fr; } }
+    .room-links-box { background: var(--surface-well); border: 1px solid var(--border-strong); border-radius: 12px; padding: 14px; margin-top: 14px; display: none; }
+    .room-links-box.is-visible { display: block; }
+    .room-link-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px dotted var(--border); font-size: 0.85rem; }
+    .room-link-row:last-child { border-bottom: none; }
+    .room-link-row a { color: var(--codi-bright); text-decoration: none; font-family: var(--mono); word-break: break-all; }
+    .room-card-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: var(--surface-well); border: 1px solid var(--border); border-radius: 10px; }
+    .room-card-item + .room-card-item { margin-top: 8px; }
+    .room-card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div id="appToast" class="toast" role="status" aria-live="polite"></div>
+
+  <div class="saas-wrap">
+    <div class="header">
+      <a href="/" class="logo" style="text-decoration:none;">
+        <img src="/assets/rokopay-logo.png" alt="RokoPay" class="logo-mark" />
+        <span>RokoPay</span>
+      </a>
+      <div class="header-actions">
+        <a href="/" class="btn btn-ghost btn-compact">Sala Demo</a>
+        <a href="/screen" class="btn btn-ghost btn-compact">TV Demo</a>
+        <a href="/admin" class="btn btn-ghost btn-compact">Panel Dueño</a>
+      </div>
+    </div>
+
+    <div class="saas-hero">
+      <span class="badge badge-live">Multi-Negocio · Neon PostgreSQL</span>
+      <h1>Crea tu propia rockola CoDi en 5 segundos</h1>
+      <p>Cada cafetería, bar, gimnasio o fiesta obtiene su propia sala privada con cobros CoDi a 0% de comisión, pantalla 16:9 para TV y tablero de ingresos en vivo.</p>
+    </div>
+
+    <div class="saas-grid">
+      <div class="card">
+        <div class="deck-kicker" style="margin-bottom:10px;">NUEVO NEGOCIO O EVENTO</div>
+        <form id="createRoomForm" style="display:flex; flex-direction:column; gap:12px;">
+          <div>
+            <label class="field-label" for="roomName">Nombre del lugar</label>
+            <input id="roomName" class="input" type="text" placeholder="Ej. Café del Puerto" maxlength="48" required />
+          </div>
+          <div class="form-grid-2">
+            <div>
+              <label class="field-label" for="venueType">Giro</label>
+              <select id="venueType" class="input">
+                <option value="Cafetería / Bar">Cafetería / Bar</option>
+                <option value="Restaurante">Restaurante</option>
+                <option value="Gimnasio">Gimnasio</option>
+                <option value="Evento / Fiesta">Evento / Fiesta</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="adminPin">PIN de dueño (4-8 dígitos)</label>
+              <input id="adminPin" class="input" type="password" inputmode="numeric" maxlength="8" value="1234" required />
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div>
+              <label class="field-label" for="normalPrice">Precio Normal (MXN)</label>
+              <input id="normalPrice" class="input" type="number" step="0.01" min="0.01" max="5000" value="0.01" required />
+            </div>
+            <div>
+              <label class="field-label" for="vipPrice">Precio VIP (MXN)</label>
+              <input id="vipPrice" class="input" type="number" step="0.01" min="0.01" max="10000" value="0.05" required />
+            </div>
+          </div>
+          <div id="createRoomError" class="inline-error" role="alert"></div>
+          <button id="createRoomBtn" class="btn btn-primary" type="submit">Crear Rockola CoDi</button>
+        </form>
+
+        <div id="createdRoomBox" class="room-links-box">
+          <div class="deck-kicker" style="color:var(--codi-bright); margin-bottom:6px;">SALA LISTA PARA USAR</div>
+          <div class="room-link-row">
+            <span>Vista Cliente (QR mesas):</span>
+            <a id="linkClient" href="#"></a>
+          </div>
+          <div class="room-link-row">
+            <span>Pantalla TV (16:9):</span>
+            <a id="linkScreen" href="#"></a>
+          </div>
+          <div class="room-link-row">
+            <span>Panel del Dueño:</span>
+            <a id="linkAdmin" href="#"></a>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="deck-kicker" style="margin-bottom:10px;">SALAS ACTIVAS EN NEON</div>
+        <div id="roomsList">
+          <div class="list-empty">Cargando salas...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById('createRoomForm');
+    const errEl = document.getElementById('createRoomError');
+    const btn = document.getElementById('createRoomBtn');
+    const createdBox = document.getElementById('createdRoomBox');
+    const roomsList = document.getElementById('roomsList');
+    const toastEl = document.getElementById('appToast');
+
+    function showToast(msg, type = 'info') {
+      toastEl.className = 'toast show toast-' + type;
+      toastEl.textContent = msg;
+      setTimeout(() => toastEl.classList.remove('show'), 3500);
+    }
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    async function loadRooms() {
+      try {
+        const res = await fetch('/api/rooms');
+        const data = await res.json();
+        const rooms = data.rooms || [];
+        if (!rooms.length) {
+          roomsList.innerHTML = '<div class="list-empty">Aún no hay salas creadas.</div>';
+          return;
+        }
+        roomsList.innerHTML = rooms.map(r => {
+          const base = r.slug === 'astralx' ? '' : '/s/' + encodeURIComponent(r.slug);
+          const clientHref = base || '/';
+          const screenHref = (base || '') + '/screen';
+          const adminHref = (base || '') + '/admin';
+          return `
+            <div class="room-card-item">
+              <div style="min-width:0;">
+                <div style="font-weight:700;">${esc(r.name)}</div>
+                <div style="font-size:0.78rem; color:var(--muted); font-family:var(--mono);">
+                  ${esc(r.venueType)} · $${Number(r.normalPrice).toFixed(2)} / $${Number(r.vipPrice).toFixed(2)} · ${r.totalSongsPaid} pagos
+                </div>
+              </div>
+              <div class="room-card-actions">
+                <a class="btn btn-ghost btn-compact" href="${clientHref}">Pedir</a>
+                <a class="btn btn-ghost btn-compact" href="${screenHref}">TV</a>
+                <a class="btn btn-ghost btn-compact" href="${adminHref}">Admin</a>
+              </div>
+            </div>`;
+        }).join('');
+      } catch (_) {
+        roomsList.innerHTML = '<div class="list-empty">No se pudieron cargar las salas.</div>';
+      }
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errEl.classList.remove('is-visible');
+      btn.disabled = true;
+      btn.classList.add('is-loading');
+
+      try {
+        const res = await fetch('/api/rooms', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: document.getElementById('roomName').value,
+            venueType: document.getElementById('venueType').value,
+            adminPin: document.getElementById('adminPin').value,
+            normalPrice: Number(document.getElementById('normalPrice').value),
+            vipPrice: Number(document.getElementById('vipPrice').value)
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errEl.textContent = data.error || 'No se pudo crear la sala';
+          errEl.classList.add('is-visible');
+          return;
+        }
+        const slug = data.room.slug;
+        const origin = location.origin;
+        const linkClient = document.getElementById('linkClient');
+        const linkScreen = document.getElementById('linkScreen');
+        const linkAdmin = document.getElementById('linkAdmin');
+
+        linkClient.href = `/s/${slug}`;
+        linkClient.textContent = `${origin}/s/${slug}`;
+        linkScreen.href = `/s/${slug}/screen`;
+        linkScreen.textContent = `${origin}/s/${slug}/screen`;
+        linkAdmin.href = `/s/${slug}/admin`;
+        linkAdmin.textContent = `${origin}/s/${slug}/admin`;
+
+        createdBox.classList.add('is-visible');
+        showToast('Sala creada en Neon PostgreSQL', 'success');
+        loadRooms();
+      } catch (_) {
+        errEl.textContent = 'Error de conexión al crear sala';
+        errEl.classList.add('is-visible');
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove('is-loading');
+      }
+    });
+
+    loadRooms();
+  </script>
+</body>
+</html>

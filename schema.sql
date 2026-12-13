@@ -1,0 +1,38 @@
+-- Esquema PostgreSQL (Neon) para RokoPay Multi-Salas
+
+CREATE TABLE IF NOT EXISTS rooms (
+  slug TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  venue_type TEXT NOT NULL DEFAULT 'Cafetería / Bar',
+  normal_price NUMERIC(10, 2) NOT NULL DEFAULT 0.01,
+  vip_price NUMERIC(10, 2) NOT NULL DEFAULT 0.05,
+  admin_pin TEXT NOT NULL DEFAULT '1234',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id TEXT PRIMARY KEY,
+  room_slug TEXT NOT NULL REFERENCES rooms(slug) ON DELETE CASCADE,
+  order_type TEXT NOT NULL DEFAULT 'qr',
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  amount NUMERIC(10, 2) NOT NULL,
+  concept TEXT NOT NULL,
+  num_ref TEXT,
+  transaction_id TEXT UNIQUE,
+  song_id TEXT,
+  title TEXT NOT NULL,
+  artist TEXT NOT NULL,
+  youtube_id TEXT NOT NULL,
+  requested_by TEXT NOT NULL DEFAULT 'Anónimo',
+  priority BOOLEAN NOT NULL DEFAULT FALSE,
+  queue_status TEXT NOT NULL DEFAULT 'NONE',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  paid_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_orders_room_status ON orders (room_slug, status, paid_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_room_queue ON orders (room_slug, queue_status, priority DESC, paid_at ASC);
+
+INSERT INTO rooms (slug, name, venue_type, normal_price, vip_price, admin_pin)
+VALUES ('astralx', 'RokoPay · AstralX', 'Sala Principal', 0.01, 0.05, '1234')
+ON CONFLICT (slug) DO NOTHING;

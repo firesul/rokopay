@@ -1,0 +1,241 @@
+// Persistencia PostgreSQL en Neon (con fallback seguro si DATABASE_URL no está configurada)
+const fs = require('fs');
+const path = require('path');
+const { Pool } = require('pg');
+
+const connectionString = (process.env.DATABASE_URL || '').trim();
+let pool = null;
+
+if (connectionString) {
+  pool = new Pool({
+    connectionString,
+    ssl: connectionString.includes('localhost') ? false : { rejectUnauthorized: false },
+    max: 10,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 8000
+  });
+  pool.on('error', (err) => {
+    console.error('Error inesperado en pool PostgreSQL:', err.message);
+  });
+}
+
+async function initDb() {
+  if (!pool) return false;
+  const schemaPath = path.join(__dirname, '..', 'schema.sql');
+  const sql = fs.readFileSync(schemaPath, 'utf8');
+  await pool.query(sql);
+  return true;
+}
+
+function isDbEnabled() {
+  return Boolean(pool);
+}
+
+async function getRoom(slug) {
+  if (!pool) return null;
+  const { rows } = await pool.query(
+    'SELECT slug, name, venue_type, normal_price::float AS "normalPrice", vip_price::float AS "vipPrice", admin_pin AS "adminPin", created_at AS "createdAt" FROM rooms WHERE slug = $1',
+    [slug]
+  );
+  return rows[0] || null;
+}
+
+async function listRooms() {
+  if (!pool) return [];
+  const { rows } = await pool.query(
+    `SELECT r.slug, r.name, r.venue_type AS "venueType", r.normal_price::float AS "normalPrice", r.vip_price::float AS "vipPrice", r.created_at AS "createdAt",
+            COALESCE(SUM(CASE WHEN o.status = 'PAID' THEN o.amount ELSE 0 END), 0)::float AS "totalRevenue",
+            COUNT(CASE WHEN o.status = 'PAID' THEN 1 END)::int AS "totalSongsPaid"
+     FROM rooms r
+     LEFT JOIN orders o ON o.room_slug = r.slug
+     GROUP BY r.slug
+     ORDER BY r.created_at DESC
+     LIMIT 30`
+  );
+  return rows;
+}
+
+async function createRoom({ slug, name, venueType, normalPrice, vipPrice, adminPin }) {
+  if (!pool) return null;
+  const { rows } = await pool.query(
+    `INSERT INTO rooms (slug, name, venue_type, normal_price, vip_price, admin_pin)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING slug, name, venue_type AS "venueType", normal_price::float AS "normalPrice", vip_price::float AS "vipPrice", admin_pin AS "adminPin", created_at AS "createdAt"`,
+    [slug, name, venueType, normalPrice, vipPrice, adminPin]
+  );
+  return rows[0];
+}
+
+async function updateRoomPricing(slug, { normalPrice, vipPrice }) {
+  if (!pool) return null;
+  const { rows } = await pool.query(
+    `UPDATE rooms
+     SET normal_price = $2, vip_price = $3
+     WHERE slug = $1
+     RETURNING slug, name, venue_type AS "venueType", normal_price::float AS "normalPrice", vip_price::float AS "vipPrice"`,
+    [slug, normalPrice, vipPrice]
+  );
+  return rows[0] || null;
+}
+
+async function insertPendingOrder(order) {
+  if (!pool) return;
+  const m = order.metadata || {};
+  await pool.query(
+    `INSERT INTO orders (
+       id, room_slug, order_type, status, amount, concept, num_ref,
+       song_id, title, artist, youtube_id, requested_by, priority, queue_status
+     )
+     VALUES ($1, $2, $3, 'PENDING', $4, $5, $6, $7, $8, $9, $10, $11, $12, 'NONE')
+     ON CONFLICT (id) DO NOTHING`,
+    [
+      order.id,
+      m.room || 'astralx',
+      order.type || 'qr',
+      Number(order.amount) || 0.01,
+      order.concept || 'RokoPay',
+      order.numRef || null,
+      m.songId || null,
+      m.title || 'Canción solicitada',
+      m.artist || 'YouTube',
+      m.youtubeId || '5w3Q6eC0R2E',
+      m.requestedBy || 'Anónimo',
+      m.priority === true || m.priority === 'true'
+    ]
+  );
+}
+
+async function markOrderPaidDb({ id, roomSlug, transactionId, amount, queueStatus, metadata }) {
+  if (!pool) return;
+  const m = metadata || {};
+  await pool.query(
+    `INSERT INTO orders (
+       id, room_slug, order_type, status, amount, concept, num_ref, transaction_id,
+       song_id, title, artist, youtube_id, requested_by, priority, queue_status, paid_at
+     )
+     VALUES ($1, $2, $3, 'PAID', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
+     ON CONFLICT (id) DO UPDATE SET
+       status = 'PAID',
+       transaction_id = COALESCE(EXCLUDED.transaction_id, orders.transaction_id),
+       amount = EXCLUDED.amount,
+       queue_status = CASE WHEN orders.queue_status = 'NONE' THEN EXCLUDED.queue_status ELSE orders.queue_status END,
+       paid_at = COALESCE(orders.paid_at, NOW())`,
+    [
+      id,
+      roomSlug || m.room || 'astralx',
+      m.orderType || 'qr',
+      Number(amount) || 0.01,
+      m.concept || `RokoPay: ${m.title || 'Canción'}`.slice(0, 40),
+      m.numRef || null,
+      transactionId || id,
+      m.songId || null,
+      m.title || 'Canción solicitada',
+      m.artist || 'YouTube',
+      m.youtubeId || '5w3Q6eC0R2E',
+      m.requestedBy || 'Anónimo',
+      m.priority === true || m.priority === 'true',
+      queueStatus || 'WAITING'
+    ]
+  );
+}
+
+async function setQueueStatusDb(orderId, queueStatus) {
+  if (!pool || !orderId) return;
+  await pool.query('UPDATE orders SET queue_status = $2 WHERE id = $1', [orderId, queueStatus]);
+}
+
+async function clearRoomQueueDb(roomSlug) {
+  if (!pool) return;
+  await pool.query(
+    `UPDATE orders SET queue_status = 'DONE' WHERE room_slug = $1 AND queue_status IN ('WAITING', 'PLAYING')`,
+    [roomSlug]
+  );
+}
+
+async function loadRoomSnapshot(roomSlug) {
+  if (!pool) return null;
+  const room = await getRoom(roomSlug);
+  if (!room) return null;
+
+  const { rows: activeRows } = await pool.query(
+    `SELECT id, song_id AS "songId", title, artist, youtube_id AS "youtubeId",
+            requested_by AS "requestedBy", amount::float AS amount, priority,
+            transaction_id AS "transactionId", queue_status AS "queueStatus", paid_at AS "paidAt"
+     FROM orders
+     WHERE room_slug = $1 AND status = 'PAID' AND queue_status IN ('PLAYING', 'WAITING')
+     ORDER BY (queue_status = 'PLAYING') DESC, priority DESC, paid_at ASC`,
+    [roomSlug]
+  );
+
+  const { rows: statRows } = await pool.query(
+    `SELECT
+       COALESCE(SUM(amount), 0)::float AS "totalRevenue",
+       COALESCE(SUM(CASE WHEN paid_at >= CURRENT_DATE THEN amount ELSE 0 END), 0)::float AS "todayRevenue",
+       COUNT(*)::int AS "totalSongsPaid",
+       COUNT(CASE WHEN priority = TRUE THEN 1 END)::int AS "vipCount"
+     FROM orders
+     WHERE room_slug = $1 AND status = 'PAID'`,
+    [roomSlug]
+  );
+
+  return { room, activeRows, stats: statRows[0] };
+}
+
+async function getRoomAdminStats(roomSlug) {
+  if (!pool) return null;
+  const { rows: kpiRows } = await pool.query(
+    `SELECT
+       COALESCE(SUM(amount), 0)::float AS "totalRevenue",
+       COALESCE(SUM(CASE WHEN paid_at >= CURRENT_DATE THEN amount ELSE 0 END), 0)::float AS "todayRevenue",
+       COUNT(*)::int AS "totalSongsPaid",
+       COUNT(CASE WHEN priority = TRUE THEN 1 END)::int AS "vipCount",
+       COUNT(CASE WHEN priority = FALSE THEN 1 END)::int AS "normalCount"
+     FROM orders
+     WHERE room_slug = $1 AND status = 'PAID'`,
+    [roomSlug]
+  );
+
+  const { rows: recentOrders } = await pool.query(
+    `SELECT id, order_type AS "orderType", amount::float AS amount, num_ref AS "numRef",
+            transaction_id AS "transactionId", title, artist, youtube_id AS "youtubeId",
+            requested_by AS "requestedBy", priority, queue_status AS "queueStatus", paid_at AS "paidAt"
+     FROM orders
+     WHERE room_slug = $1 AND status = 'PAID'
+     ORDER BY paid_at DESC
+     LIMIT 25`,
+    [roomSlug]
+  );
+
+  const { rows: topSongs } = await pool.query(
+    `SELECT title, artist, youtube_id AS "youtubeId",
+            COUNT(*)::int AS plays,
+            COALESCE(SUM(amount), 0)::float AS revenue
+     FROM orders
+     WHERE room_slug = $1 AND status = 'PAID'
+     GROUP BY title, artist, youtube_id
+     ORDER BY plays DESC, revenue DESC
+     LIMIT 5`,
+    [roomSlug]
+  );
+
+  return {
+    kpis: kpiRows[0],
+    recentOrders,
+    topSongs
+  };
+}
+
+module.exports = {
+  initDb,
+  isDbEnabled,
+  getRoom,
+  listRooms,
+  createRoom,
+  updateRoomPricing,
+  insertPendingOrder,
+  markOrderPaidDb,
+  setQueueStatusDb,
+  clearRoomQueueDb,
+  loadRoomSnapshot,
+  getRoomAdminStats
+};
