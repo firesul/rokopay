@@ -24,7 +24,14 @@ const DEFAULT_THEME = {
 };
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
-const ALLOWED_BG_STYLES = new Set(['dots-reactive', 'dots-static', 'pulse-grid', 'clean']);
+const ALLOWED_BG_STYLES = new Set([
+  'dots-reactive',
+  'notes-reactive',
+  'vinyl-reactive',
+  'dots-static',
+  'pulse-grid',
+  'clean'
+]);
 const ALLOWED_DOT_DENSITY = new Set(['subtle', 'normal', 'vivid']);
 
 function normalizeTheme(raw = {}) {

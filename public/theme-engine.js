@@ -27,13 +27,13 @@
     {
       id: 'cafe-hifi',
       name: 'Café Vinilo',
-      desc: 'Tonos espresso y ámbar cálido para cafeterías.',
+      desc: 'Tonos espresso y vinilos giratorios al clic.',
       bg: '#14100d',
       surface: '#1f1914',
       accent: '#e89142',
       secondary: '#52c495',
       text: '#f5ede4',
-      bgStyle: 'dots-reactive',
+      bgStyle: 'vinyl-reactive',
       dotDensity: 'normal'
     },
     {
@@ -75,14 +75,14 @@
     {
       id: 'bistro',
       name: 'Bistró Lounge',
-      desc: 'Borgoña oscuro y dorado para restaurantes.',
+      desc: 'Borgoña oscuro con notas musicales interactivas.',
       bg: '#12090c',
       surface: '#1f1116',
       accent: '#f43f5e',
       secondary: '#f59e0b',
       text: '#fdf2f4',
-      bgStyle: 'dots-reactive',
-      dotDensity: 'subtle'
+      bgStyle: 'notes-reactive',
+      dotDensity: 'normal'
     },
     {
       id: 'papel',
@@ -231,6 +231,8 @@
       this.ctx = this.canvas.getContext('2d');
       this.pointer = { x: -9999, y: -9999, active: false };
       this.ripples = [];
+      this.vinylAngle = 0;
+      this.vinylVelocity = 0;
       this.theme = { ...activeTheme };
       this.isLight = false;
       this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -250,8 +252,11 @@
       }, { passive: true });
       window.addEventListener('pointerdown', (e) => {
         if (this.theme.bgStyle === 'clean' || this.reducedMotion) return;
-        this.ripples.push({ x: e.clientX, y: e.clientY, r: 6, alpha: 0.9 });
-        if (this.ripples.length > 5) this.ripples.shift();
+        this.ripples.push({ x: e.clientX, y: e.clientY, r: 8, alpha: 1.0 });
+        if (this.ripples.length > 6) this.ripples.shift();
+        if (this.theme.bgStyle === 'vinyl-reactive') {
+          this.vinylVelocity = Math.min(0.28, this.vinylVelocity + 0.14);
+        }
       }, { passive: true });
 
       this.resize();
@@ -300,30 +305,48 @@
       if (style === 'clean') return;
 
       const density = this.theme.dotDensity || 'normal';
-      const spacing = density === 'vivid' ? 22 : density === 'subtle' ? 32 : 26;
-      const baseAlpha = density === 'vivid' ? (this.isLight ? 0.22 : 0.24) : density === 'subtle' ? (this.isLight ? 0.1 : 0.1) : (this.isLight ? 0.16 : 0.16);
+      const isNotes = style === 'notes-reactive';
+      const isVinyl = style === 'vinyl-reactive';
+      const spacing = isVinyl
+        ? (density === 'vivid' ? 54 : density === 'subtle' ? 82 : 66)
+        : isNotes
+          ? (density === 'vivid' ? 46 : density === 'subtle' ? 72 : 58)
+          : (density === 'vivid' ? 22 : density === 'subtle' ? 32 : 26);
+      const baseAlpha = density === 'vivid' ? (this.isLight ? 0.24 : 0.26) : density === 'subtle' ? (this.isLight ? 0.11 : 0.11) : (this.isLight ? 0.17 : 0.17);
       const baseRadius = density === 'vivid' ? 1.45 : 1.15;
 
       const accentRgb = hexToRgb(this.theme.accent);
       const secRgb = hexToRgb(this.theme.secondary);
       const textRgb = hexToRgb(this.theme.text);
 
-      // Update click ripples
+      // Update click ripples & vinyl spin physics
       for (let i = this.ripples.length - 1; i >= 0; i--) {
-        this.ripples[i].r += 6.5;
-        this.ripples[i].alpha *= 0.94;
+        this.ripples[i].r += isVinyl || isNotes ? 8.5 : 6.5;
+        this.ripples[i].alpha *= 0.945;
         if (this.ripples[i].alpha < 0.03) this.ripples.splice(i, 1);
+      }
+
+      if (isVinyl && !this.reducedMotion) {
+        this.vinylAngle += this.vinylVelocity;
+        this.vinylVelocity *= 0.975;
+        if (this.vinylVelocity < 0.0005) this.vinylVelocity = 0;
       }
 
       const px = this.pointer.x;
       const py = this.pointer.y;
-      const reactRadius = 155;
+      const reactRadius = isVinyl || isNotes ? 185 : 155;
       const scanY = style === 'pulse-grid' ? ((this.time * 90) % (this.h + 240)) - 120 : -999;
+      const noteGlyphs = ['♪', '♫', '♬', '♩'];
 
       const cols = Math.ceil(this.w / spacing) + 1;
       const rows = Math.ceil(this.h / spacing) + 1;
       const offsetX = (this.w % spacing) * 0.5;
       const offsetY = (this.h % spacing) * 0.5;
+
+      if (isNotes) {
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+      }
 
       for (let row = 0; row < rows; row++) {
         const y0 = offsetY + row * spacing;
@@ -337,7 +360,7 @@
           let accentMix = scanBoost;
           let secMix = 0;
 
-          if (style !== 'clean' && this.pointer.active && !this.reducedMotion) {
+          if (this.pointer.active && !this.reducedMotion) {
             const dx = x - px;
             const dy = y - py;
             const distSq = dx * dx + dy * dy;
@@ -347,7 +370,7 @@
               const smooth = t * t * (3 - 2 * t);
               r += smooth * 2.1;
               accentMix = Math.max(accentMix, smooth * 0.92);
-              const push = smooth * 5.5;
+              const push = smooth * (isNotes || isVinyl ? 7.5 : 5.5);
               if (dist > 0.001) {
                 x += (dx / dist) * push;
                 y += (dy / dist) * push;
@@ -360,25 +383,80 @@
               const rip = this.ripples[k];
               const d = Math.hypot(x - rip.x, y - rip.y);
               const band = Math.abs(d - rip.r);
-              if (band < 32) {
-                const rt = (1 - band / 32) * rip.alpha;
+              const bandW = isVinyl || isNotes ? 58 : 32;
+              if (band < bandW) {
+                const rt = (1 - band / bandW) * rip.alpha;
                 r += rt * 1.9;
                 secMix = Math.max(secMix, rt);
               }
             }
           }
 
-          if (secMix > 0.08) {
-            ctx.fillStyle = `rgba(${secRgb.r}, ${secRgb.g}, ${secRgb.b}, ${Math.min(0.9, baseAlpha + secMix * 0.7)})`;
-          } else if (accentMix > 0.06) {
-            ctx.fillStyle = `rgba(${accentRgb.r}, ${accentRgb.g}, ${accentRgb.b}, ${Math.min(0.95, baseAlpha + accentMix * 0.78)})`;
-          } else {
-            ctx.fillStyle = `rgba(${textRgb.r}, ${textRgb.g}, ${textRgb.b}, ${baseAlpha})`;
-          }
+          const alpha = secMix > 0.08
+            ? Math.min(0.95, baseAlpha + secMix * 0.78)
+            : accentMix > 0.06
+              ? Math.min(0.95, baseAlpha + accentMix * 0.78)
+              : baseAlpha;
 
-          ctx.beginPath();
-          ctx.arc(x, y, r, 0, Math.PI * 2);
-          ctx.fill();
+          const activeRgb = secMix > 0.08 ? secRgb : accentMix > 0.06 ? accentRgb : textRgb;
+
+          if (isNotes) {
+            const glyph = noteGlyphs[(row * 3 + col) % noteGlyphs.length];
+            const size = (density === 'vivid' ? 16 : density === 'subtle' ? 12 : 14) + accentMix * 6 + secMix * 9;
+            const liftY = -(accentMix * 4 + secMix * 13);
+            const tilt = (accentMix * 0.22 + secMix * 0.45) * ((row + col) % 2 === 0 ? 1 : -1);
+            ctx.save();
+            ctx.translate(x, y + liftY);
+            ctx.rotate(tilt);
+            ctx.font = `700 ${Math.round(size)}px "Plus Jakarta Sans", "Segoe UI Symbol", sans-serif`;
+            ctx.fillStyle = `rgba(${activeRgb.r}, ${activeRgb.g}, ${activeRgb.b}, ${alpha})`;
+            ctx.fillText(glyph, 0, 0);
+            ctx.restore();
+          } else if (isVinyl) {
+            const vr = (density === 'vivid' ? 11.5 : density === 'subtle' ? 8.5 : 10) + accentMix * 3 + secMix * 4;
+            const localSpin = this.vinylAngle + secMix * 2.8 + accentMix * 0.6 + ((row + col) % 4) * 0.7;
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(localSpin);
+
+            // Outer vinyl disc
+            ctx.beginPath();
+            ctx.arc(0, 0, vr, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(${activeRgb.r}, ${activeRgb.g}, ${activeRgb.b}, ${alpha})`;
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+
+            // Inner groove arc (makes spin clearly visible)
+            ctx.beginPath();
+            ctx.arc(0, 0, vr * 0.68, 0.2, Math.PI * 0.85);
+            ctx.strokeStyle = `rgba(${activeRgb.r}, ${activeRgb.g}, ${activeRgb.b}, ${Math.min(1, alpha + 0.18)})`;
+            ctx.lineWidth = 1.1;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(0, 0, vr * 0.68, Math.PI + 0.2, Math.PI * 1.85);
+            ctx.stroke();
+
+            // Center label in accent/secondary
+            const lblRgb = secMix > 0.08 ? secRgb : accentRgb;
+            ctx.beginPath();
+            ctx.arc(0, 0, vr * 0.34, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(${lblRgb.r}, ${lblRgb.g}, ${lblRgb.b}, ${Math.min(0.95, alpha + 0.22)})`;
+            ctx.fill();
+
+            // Spindle dot
+            ctx.beginPath();
+            ctx.arc(0, 0, 1.2, 0, Math.PI * 2);
+            ctx.fillStyle = this.theme.bg;
+            ctx.fill();
+
+            ctx.restore();
+          } else {
+            ctx.fillStyle = `rgba(${activeRgb.r}, ${activeRgb.g}, ${activeRgb.b}, ${alpha})`;
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
     }
@@ -464,9 +542,10 @@
             <div class="ts-bg-options">
               <select id="tsBgStyle" class="input">
                 <option value="dots-reactive">Dots reactivos al cursor</option>
-                <option value="dots-static">Dots fijos (Hi-Fi)</option>
+                <option value="notes-reactive">Notas musicales interactivas</option>
+                <option value="vinyl-reactive">Vinilos giratorios al clic</option>
                 <option value="pulse-grid">Matriz con pulso escáner</option>
-                <option value="clean">Limpio sin dots</option>
+                <option value="clean">Limpio sin fondo</option>
               </select>
               <select id="tsDotDensity" class="input">
                 <option value="subtle">Densidad: Sutil</option>
