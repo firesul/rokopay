@@ -656,7 +656,6 @@ function initHowItWorksScenes() {
   });
 
   function onScroll() {
-    if (window.innerWidth <= 900) return;
     const rect = track.getBoundingClientRect();
     const scrollable = track.offsetHeight - window.innerHeight;
     if (scrollable <= 0) return;

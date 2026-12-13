@@ -493,14 +493,28 @@ body {
 }
 
 @media (max-width: 900px) {
-  .pinned-track { min-height: auto; }
+  .pinned-track { min-height: 230vh; }
   .pinned-sticky {
-    position: relative;
-    top: 0;
+    position: sticky;
+    top: 66px;
     grid-template-columns: 1fr;
-    padding: 22px;
+    padding: 16px 14px;
+    gap: 14px;
     min-height: auto;
   }
+  .pinned-sticky .lp-lead { display: none; }
+  .pinned-sticky .lp-heading { font-size: 1.35rem; margin-top: 6px; }
+  .scroll-steps-list {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .scroll-step-item { padding: 8px 10px; }
+  .scroll-step-item.is-active { transform: none; }
+  .scroll-step-title { font-size: 0.78rem; }
+  .scroll-step-desc { display: none; }
+  .scroll-stage-visual { min-height: 310px; padding: 14px 12px; }
 }
 
 .scroll-steps-list {
@@ -1874,14 +1888,18 @@ body {
    ========================================================================== */
 html, body {
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .lp-hero,
 .lp-section,
-.pinned-wrapper,
-.lp-footer {
+.pinned-wrapper {
   max-width: min(1240px, 100vw);
+}
+
+.lp-footer {
+  width: 100%;
+  margin: 0 auto;
 }
 
 .lp-hero {
