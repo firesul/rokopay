@@ -151,12 +151,12 @@
   </div>
 
   <!-- Modal Comprobante / Factura Auto-Conciliada -->
-  <div id="invoiceModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Comprobante conciliado">
+  <div id="invoiceModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Comprobante conciliado" aria-hidden="true">
     <div class="modal" style="max-width:480px; text-align:left;">
       <div class="modal-kicker" style="color:var(--codi-bright);">✔ FACTURA CONCILIADA AUTOMÁTICAMENTE</div>
       <div id="invFolio" style="font-family:var(--mono); font-size:1.05rem; font-weight:700; margin:4px 0 12px;">RP-00000000-000000</div>
 
-      <div style="background:var(--surface-well); border:1px solid var(--border); border-radius:10px; padding:12px; font-size:0.84rem; display:grid; gap:6px; margin-bottom:14px;">
+      <div class="invoice-summary-box" style="background:var(--surface-well); border:1px solid var(--border); border-radius:10px; padding:12px; font-size:0.84rem; display:grid; gap:6px; margin-bottom:14px;">
         <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Concepto</span><strong id="invConcept" style="text-align:right;"></strong></div>
         <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Ref CoDi / Tx</span><span id="invRef" style="font-family:var(--mono); font-size:0.76rem;"></span></div>
         <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Subtotal</span><span id="invSubtotal" style="font-family:var(--mono);"></span></div>
@@ -173,7 +173,7 @@
           <label class="field-label" for="invRazon">Razón Social / Nombre</label>
           <input id="invRazon" class="input" type="text" maxlength="80" placeholder="PÚBLICO EN GENERAL" />
         </div>
-        <div style="display:flex; gap:8px; margin-top:4px;">
+        <div class="invoice-modal-actions" style="display:flex; gap:8px; margin-top:4px;">
           <button type="submit" class="btn btn-cyan" style="flex:1;">Guardar datos fiscales</button>
           <button id="printInvBtn" type="button" class="btn btn-primary">Imprimir / PDF</button>
           <button id="closeInvBtn" type="button" class="btn btn-ghost">Cerrar</button>
@@ -187,13 +187,30 @@
     const roomSlug = roomMatch ? roomMatch[1].toLowerCase() : 'astralx';
     const TOKEN_KEY = 'rokopay_admin_token_' + roomSlug;
     const SID_KEY = 'rokopay_admin_sid_' + roomSlug;
+    const WS_BACKOFF_MS = [1500, 3000, 5000];
     let currentToken = sessionStorage.getItem(TOKEN_KEY) || '';
     let currentSessionId = sessionStorage.getItem(SID_KEY) || '';
     let adminWs = null;
+    let adminWsReconnectTimer = null;
+    let adminWsReconnectAttempt = 0;
+    let toastTimer = null;
+    let clearArmed = false;
+    let clearArmTimer = null;
 
     const navClient = document.getElementById('navClient');
     const navScreen = document.getElementById('navScreen');
     const logoutBtn = document.getElementById('adminLogoutBtn');
+    const pinFormEl = document.getElementById('pinForm');
+    const pinSubmitBtn = pinFormEl.querySelector('button[type="submit"]');
+    const adminNextBtn = document.getElementById('adminNextBtn');
+    const adminClearBtn = document.getElementById('adminClearBtn');
+    const pricingFormEl = document.getElementById('pricingForm');
+    const pricingSubmitBtn = pricingFormEl.querySelector('button[type="submit"]');
+    const fiscalFormEl = document.getElementById('fiscalForm');
+    const fiscalSubmitBtn = fiscalFormEl ? fiscalFormEl.querySelector('button[type="submit"]') : null;
+    const exportCsvBtn = document.getElementById('exportCsvBtn');
+    const invModal = document.getElementById('invoiceModal');
+
     navClient.href = '/s/' + encodeURIComponent(roomSlug);
     if (roomSlug !== 'astralx') {
       navScreen.href = '/s/' + encodeURIComponent(roomSlug) + '/screen';
@@ -205,15 +222,54 @@
     const liveFeed = document.getElementById('liveFeed');
     const toastEl = document.getElementById('appToast');
 
+    function setBtnBusy(btn, busy) {
+      if (!btn) return;
+      btn.disabled = Boolean(busy);
+      btn.classList.toggle('is-loading', Boolean(busy));
+      if (busy) {
+        btn.setAttribute('aria-busy', 'true');
+      } else {
+        btn.removeAttribute('aria-busy');
+      }
+    }
+
+    function disarmClearBtn() {
+      clearArmed = false;
+      if (clearArmTimer) {
+        clearTimeout(clearArmTimer);
+        clearArmTimer = null;
+      }
+      if (adminClearBtn) {
+        adminClearBtn.textContent = 'Limpiar cola';
+        adminClearBtn.style.borderColor = '';
+        adminClearBtn.style.color = '';
+      }
+    }
+
+    function closeInvoiceModal() {
+      if (!invModal) return;
+      invModal.classList.remove('open');
+      invModal.setAttribute('aria-hidden', 'true');
+    }
+
     function forceLockUI(reasonText) {
       currentToken = '';
       currentSessionId = '';
       sessionStorage.removeItem(TOKEN_KEY);
       sessionStorage.removeItem(SID_KEY);
+      if (adminWsReconnectTimer) {
+        clearTimeout(adminWsReconnectTimer);
+        adminWsReconnectTimer = null;
+      }
+      adminWsReconnectAttempt = 0;
       if (adminWs) {
+        adminWs.onclose = null;
+        adminWs.onerror = null;
         try { adminWs.close(); } catch (_) {}
         adminWs = null;
       }
+      disarmClearBtn();
+      closeInvoiceModal();
       dashboard.style.display = 'none';
       pinGate.style.display = 'block';
       if (logoutBtn) logoutBtn.style.display = 'none';
@@ -224,9 +280,17 @@
     }
 
     function showToast(msg, type = 'info') {
+      if (!toastEl || !msg) return;
+      if (toastTimer) {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+      }
       toastEl.className = 'toast show toast-' + type;
       toastEl.textContent = msg;
-      setTimeout(() => toastEl.classList.remove('show'), 3500);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove('show');
+        toastTimer = null;
+      }, 3500);
     }
 
     function esc(s) {
@@ -246,232 +310,261 @@
         forceLockUI('');
         return false;
       }
-      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/admin`, {
-        headers: { 'x-admin-token': currentToken }
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 401) {
-        forceLockUI(data.error || 'Sesión expirada. Ingresa tu PIN.');
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/admin`, {
+          headers: { 'x-admin-token': currentToken }
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          forceLockUI(data.error || 'Sesión expirada. Ingresa tu PIN.');
+          return false;
+        }
+        if (!res.ok) {
+          showToast(data.error || 'Error cargando tablero', 'error');
+          return false;
+        }
+
+        pinGate.style.display = 'none';
+        dashboard.style.display = 'block';
+        if (logoutBtn) logoutBtn.style.display = 'inline-flex';
+        document.getElementById('roomBadge').textContent = data.room.name;
+        if (data.room?.theme && window.RokoTheme) {
+          window.RokoTheme.apply(data.room.theme);
+        }
+        document.getElementById('kpiToday').textContent = `$${Number(data.kpis.todayRevenue).toFixed(2)} MXN`;
+        document.getElementById('kpiTotal').textContent = `$${Number(data.kpis.totalRevenue).toFixed(2)} MXN`;
+        document.getElementById('kpiSaved').textContent = `$${Number(data.kpis.feesSaved).toFixed(2)} MXN`;
+        document.getElementById('kpiCount').textContent = `${data.kpis.totalSongsPaid} (${data.kpis.vipCount} VIP)`;
+        document.getElementById('adminNormalPrice').value = data.room.normalPrice;
+        document.getElementById('adminVipPrice').value = data.room.vipPrice;
+
+        const tbody = document.getElementById('ordersTableBody');
+        const recentOrders = Array.isArray(data.recentOrders) ? data.recentOrders : [];
+        window._adminOrders = recentOrders;
+        const recBadge = document.getElementById('reconciledBadge');
+        if (recBadge) {
+          const recCount = data.kpis.reconciledCount ?? data.kpis.totalSongsPaid ?? 0;
+          recBadge.textContent = `✓ ${recCount} conciliadas automáticamente · 0 manuales`;
+        }
+        if (!recentOrders.length) {
+          tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted); text-align:center;">Sin facturas conciliadas aún.</td></tr>';
+        } else {
+          tbody.innerHTML = recentOrders.map((o, idx) => `
+            <tr>
+              <td>
+                <div style="font-family:var(--mono); font-size:0.75rem; font-weight:700;">${esc(o.invoiceFolio || 'RP-AUTO')}</div>
+                <span class="badge badge-live" style="font-size:0.62rem; margin-top:3px;">✓ Conciliada</span>
+              </td>
+              <td><strong>${esc(o.title)}</strong><br/><span style="color:var(--muted); font-size:0.74rem;">${esc(o.requestedBy)} · ${esc(o.rfcReceptor || 'XAXX010101000')}</span></td>
+              <td><span class="badge ${o.priority ? 'badge-vip' : 'badge-demo'}">${esc(String(o.orderType || 'qr').toUpperCase())} · ${o.priority ? 'VIP' : 'Normal'}</span></td>
+              <td style="font-family:var(--pixel); font-size:0.78rem;">$${Number(o.amount).toFixed(2)}</td>
+              <td><button type="button" class="btn btn-ghost btn-compact" onclick="window._openInvoice(${idx})">Factura</button></td>
+            </tr>`).join('');
+        }
+
+        const topList = document.getElementById('topSongsList');
+        const topSongs = Array.isArray(data.topSongs) ? data.topSongs : [];
+        if (!topSongs.length) {
+          topList.innerHTML = '<div style="color:var(--muted); font-size:0.86rem;">Sin datos aún.</div>';
+        } else {
+          topList.innerHTML = topSongs.map((t, i) => `
+            <div class="top-song-row">
+              <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">#${i + 1} ${esc(t.title)}</span>
+              <span style="font-family:var(--mono); color:var(--codi-bright); flex-shrink:0;">${t.plays}x · $${Number(t.revenue).toFixed(2)}</span>
+            </div>`).join('');
+        }
+        return true;
+      } catch (_) {
+        showToast('Error de conexión al cargar tablero', 'error');
         return false;
       }
-      if (!res.ok) {
-        showToast(data.error || 'Error cargando tablero', 'error');
-        return false;
-      }
-
-      pinGate.style.display = 'none';
-      dashboard.style.display = 'block';
-      if (logoutBtn) logoutBtn.style.display = 'inline-flex';
-      document.getElementById('roomBadge').textContent = data.room.name;
-      if (data.room?.theme && window.RokoTheme) {
-        window.RokoTheme.apply(data.room.theme);
-      }
-      document.getElementById('kpiToday').textContent = `$${Number(data.kpis.todayRevenue).toFixed(2)} MXN`;
-      document.getElementById('kpiTotal').textContent = `$${Number(data.kpis.totalRevenue).toFixed(2)} MXN`;
-      document.getElementById('kpiSaved').textContent = `$${Number(data.kpis.feesSaved).toFixed(2)} MXN`;
-      document.getElementById('kpiCount').textContent = `${data.kpis.totalSongsPaid} (${data.kpis.vipCount} VIP)`;
-      document.getElementById('adminNormalPrice').value = data.room.normalPrice;
-      document.getElementById('adminVipPrice').value = data.room.vipPrice;
-
-      const tbody = document.getElementById('ordersTableBody');
-      window._adminOrders = data.recentOrders || [];
-      const recBadge = document.getElementById('reconciledBadge');
-      if (recBadge) {
-        const recCount = data.kpis.reconciledCount ?? data.kpis.totalSongsPaid ?? 0;
-        recBadge.textContent = `✓ ${recCount} conciliadas automáticamente · 0 manuales`;
-      }
-      if (!data.recentOrders.length) {
-        tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted); text-align:center;">Sin facturas conciliadas aún.</td></tr>';
-      } else {
-        tbody.innerHTML = data.recentOrders.map((o, idx) => `
-          <tr>
-            <td>
-              <div style="font-family:var(--mono); font-size:0.75rem; font-weight:700;">${esc(o.invoiceFolio || 'RP-AUTO')}</div>
-              <span class="badge badge-live" style="font-size:0.62rem; margin-top:3px;">✓ Conciliada</span>
-            </td>
-            <td><strong>${esc(o.title)}</strong><br/><span style="color:var(--muted); font-size:0.74rem;">${esc(o.requestedBy)} · ${esc(o.rfcReceptor || 'XAXX010101000')}</span></td>
-            <td><span class="badge ${o.priority ? 'badge-vip' : 'badge-demo'}">${o.orderType.toUpperCase()} · ${o.priority ? 'VIP' : 'Normal'}</span></td>
-            <td style="font-family:var(--pixel); font-size:0.78rem;">$${Number(o.amount).toFixed(2)}</td>
-            <td><button type="button" class="btn btn-ghost btn-compact" onclick="window._openInvoice(${idx})">Factura</button></td>
-          </tr>`).join('');
-      }
-
-      const topList = document.getElementById('topSongsList');
-      if (!data.topSongs.length) {
-        topList.innerHTML = '<div style="color:var(--muted); font-size:0.86rem;">Sin datos aún.</div>';
-      } else {
-        topList.innerHTML = data.topSongs.map((t, i) => `
-          <div class="top-song-row">
-            <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">#${i + 1} ${esc(t.title)}</span>
-            <span style="font-family:var(--mono); color:var(--codi-bright); flex-shrink:0;">${t.plays}x · $${Number(t.revenue).toFixed(2)}</span>
-          </div>`).join('');
-      }
-      return true;
     }
 
-    document.getElementById('pinForm').addEventListener('submit', async (e) => {
+    pinFormEl.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (pinSubmitBtn && pinSubmitBtn.disabled) return;
       pinError.classList.remove('is-visible');
       const pinVal = document.getElementById('pinInput').value.trim();
-      const loginRes = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/admin/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: pinVal })
-      });
-      const loginData = await loginRes.json().catch(() => ({}));
-      if (!loginRes.ok) {
-        pinError.textContent = loginData.error || 'PIN incorrecto';
+      setBtnBusy(pinSubmitBtn, true);
+      try {
+        const loginRes = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/admin/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: pinVal })
+        });
+        const loginData = await loginRes.json().catch(() => ({}));
+        if (!loginRes.ok) {
+          pinError.textContent = loginData.error || 'PIN incorrecto';
+          pinError.classList.add('is-visible');
+          return;
+        }
+        currentToken = loginData.token;
+        currentSessionId = loginData.sessionId;
+        sessionStorage.setItem(TOKEN_KEY, currentToken);
+        sessionStorage.setItem(SID_KEY, currentSessionId);
+        document.getElementById('pinInput').value = '';
+        if (loginData.replacedPrevious) {
+          showToast('Sesión anterior cerrada automáticamente (1 panel a la vez)', 'info');
+        }
+        const ok = await loadDashboard();
+        if (ok) connectAdminWS();
+      } catch (_) {
+        pinError.textContent = 'Error de conexión al validar PIN';
         pinError.classList.add('is-visible');
-        return;
+      } finally {
+        setBtnBusy(pinSubmitBtn, false);
       }
-      currentToken = loginData.token;
-      currentSessionId = loginData.sessionId;
-      sessionStorage.setItem(TOKEN_KEY, currentToken);
-      sessionStorage.setItem(SID_KEY, currentSessionId);
-      document.getElementById('pinInput').value = '';
-      if (loginData.replacedPrevious) {
-        showToast('Sesión anterior cerrada automáticamente (1 panel a la vez)', 'info');
-      }
-      const ok = await loadDashboard();
-      if (ok) connectAdminWS();
     });
 
     if (logoutBtn) {
       logoutBtn.addEventListener('click', async () => {
-        // Facturas que se concilian solas: modal + guardar RFC + CSV export
-    let activeInvoiceOrder = null;
-    const invModal = document.getElementById('invoiceModal');
-    window._openInvoice = (idx) => {
-      const o = (window._adminOrders || [])[idx];
-      if (!o || !invModal) return;
-      activeInvoiceOrder = o;
-      const total = Number(o.amount) || 0;
-      const subtotal = total / 1.16;
-      const iva = total - subtotal;
-      document.getElementById('invFolio').textContent = o.invoiceFolio || 'RP-AUTO';
-      document.getElementById('invConcept').textContent = `${o.title} (${o.priority ? 'VIP' : 'Normal'})`;
-      document.getElementById('invRef').textContent = `${o.numRef || 'N/A'} · ${(o.transactionId || '').slice(0, 14)}`;
-      document.getElementById('invSubtotal').textContent = `$${subtotal.toFixed(2)} MXN`;
-      document.getElementById('invIva').textContent = `$${iva.toFixed(2)} MXN`;
-      document.getElementById('invTotal').textContent = `$${total.toFixed(2)} MXN`;
-      document.getElementById('invRfc').value = o.rfcReceptor || 'XAXX010101000';
-      document.getElementById('invRazon').value = o.razonSocial || 'PÚBLICO EN GENERAL';
-      invModal.classList.add('open');
-    };
-
-    document.getElementById('closeInvBtn')?.addEventListener('click', () => invModal?.classList.remove('open'));
-    invModal?.addEventListener('click', (e) => { if (e.target === invModal) invModal.classList.remove('open'); });
-    document.getElementById('printInvBtn')?.addEventListener('click', () => window.print());
-
-    document.getElementById('fiscalForm')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!activeInvoiceOrder) return;
-      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/invoices/${encodeURIComponent(activeInvoiceOrder.id)}/fiscal`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-admin-token': currentToken },
-        body: JSON.stringify({
-          rfcReceptor: document.getElementById('invRfc').value.trim(),
-          razonSocial: document.getElementById('invRazon').value.trim()
-        })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        showToast('Datos fiscales guardados en comprobante', 'success');
-        invModal.classList.remove('open');
-        loadDashboard();
-      } else {
-        showToast(data.error || 'RFC inválido', 'error');
-      }
-    });
-
-    document.getElementById('exportCsvBtn')?.addEventListener('click', async () => {
-      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/invoices/csv`, {
-        headers: { 'x-admin-token': currentToken }
-      });
-      if (!res.ok) {
-        showToast('No se pudo exportar el CSV', 'error');
-        return;
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `conciliacion-${roomSlug}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      showToast('Corte conciliado descargado (.csv)', 'success');
-    });
-
-    if (currentToken) {
-          await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/admin/logout`, {
-            method: 'POST',
-            headers: { 'x-admin-token': currentToken }
-          }).catch(() => {});
+        if (logoutBtn.disabled) return;
+        setBtnBusy(logoutBtn, true);
+        try {
+          if (currentToken) {
+            await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/admin/logout`, {
+              method: 'POST',
+              headers: { 'x-admin-token': currentToken }
+            }).catch(() => {});
+          }
+        } finally {
+          setBtnBusy(logoutBtn, false);
+          forceLockUI('Sesión cerrada correctamente.');
         }
-        forceLockUI('Sesión cerrada correctamente.');
       });
     }
 
-    document.getElementById('adminNextBtn').addEventListener('click', async () => {
-      await fetch('/api/screen/next', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ room: roomSlug })
-      });
-      showToast('Canción avanzada', 'info');
-      pushLog('DJ avanzó a la siguiente canción', 'var(--gold)');
-      loadDashboard();
+    adminNextBtn.addEventListener('click', async () => {
+      if (adminNextBtn.disabled) return;
+      setBtnBusy(adminNextBtn, true);
+      try {
+        const res = await fetch('/api/screen/next', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ room: roomSlug })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(data.error || 'No se pudo avanzar la canción', 'error');
+          return;
+        }
+        showToast('Canción avanzada', 'info');
+        pushLog('DJ avanzó a la siguiente canción', 'var(--gold)');
+        await loadDashboard();
+      } catch (_) {
+        showToast('Error de conexión al avanzar canción', 'error');
+      } finally {
+        setBtnBusy(adminNextBtn, false);
+      }
     });
 
-    document.getElementById('adminClearBtn').addEventListener('click', async () => {
-      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/clear`, {
-        method: 'POST',
-        headers: { 'x-admin-token': currentToken }
-      });
-      if (res.status === 401) {
-        const d = await res.json().catch(() => ({}));
-        forceLockUI(d.error || 'Sesión cerrada');
+    adminClearBtn.addEventListener('click', async () => {
+      if (adminClearBtn.disabled) return;
+      if (!clearArmed) {
+        clearArmed = true;
+        adminClearBtn.textContent = '¿Confirmar?';
+        adminClearBtn.style.borderColor = 'var(--danger-border)';
+        adminClearBtn.style.color = 'var(--danger-text)';
+        showToast('Haz clic de nuevo en 4s para vaciar toda la cola pagada', 'info');
+        clearArmTimer = setTimeout(disarmClearBtn, 4000);
         return;
       }
-      if (res.ok) {
-        showToast('Cola limpiada', 'info');
-        pushLog('Cola limpiada por el dueño', 'var(--muted)');
-        loadDashboard();
+
+      disarmClearBtn();
+      setBtnBusy(adminClearBtn, true);
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/clear`, {
+          method: 'POST',
+          headers: { 'x-admin-token': currentToken }
+        });
+        if (res.status === 401) {
+          const d = await res.json().catch(() => ({}));
+          forceLockUI(d.error || 'Sesión cerrada');
+          return;
+        }
+        if (res.ok) {
+          showToast('Cola limpiada', 'info');
+          pushLog('Cola limpiada por el dueño', 'var(--muted)');
+          await loadDashboard();
+        } else {
+          const d = await res.json().catch(() => ({}));
+          showToast(d.error || 'No se pudo limpiar la cola', 'error');
+        }
+      } catch (_) {
+        showToast('Error de conexión al limpiar la cola', 'error');
+      } finally {
+        setBtnBusy(adminClearBtn, false);
       }
     });
 
-    document.getElementById('pricingForm').addEventListener('submit', async (e) => {
+    pricingFormEl.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/pricing`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-admin-token': currentToken },
-        body: JSON.stringify({
-          normalPrice: Number(document.getElementById('adminNormalPrice').value),
-          vipPrice: Number(document.getElementById('adminVipPrice').value)
-        })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 401) {
-        forceLockUI(data.error || 'Sesión cerrada');
-        return;
-      }
-      if (res.ok) {
-        showToast('Precios actualizados en vivo', 'success');
-        pushLog(`Precios actualizados: Normal $${data.pricing.normal.amount} / VIP $${data.pricing.priority.amount}`, 'var(--codi-bright)');
-      } else {
-        showToast(data.error || 'Error actualizando precios', 'error');
+      if (pricingSubmitBtn && pricingSubmitBtn.disabled) return;
+      setBtnBusy(pricingSubmitBtn, true);
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/pricing`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-admin-token': currentToken },
+          body: JSON.stringify({
+            normalPrice: Number(document.getElementById('adminNormalPrice').value),
+            vipPrice: Number(document.getElementById('adminVipPrice').value)
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          forceLockUI(data.error || 'Sesión cerrada');
+          return;
+        }
+        if (res.ok) {
+          showToast('Precios actualizados en vivo', 'success');
+          pushLog(`Precios actualizados: Normal $${data.pricing.normal.amount} / VIP $${data.pricing.priority.amount}`, 'var(--codi-bright)');
+        } else {
+          showToast(data.error || 'Error actualizando precios', 'error');
+        }
+      } catch (_) {
+        showToast('Error de conexión al actualizar precios', 'error');
+      } finally {
+        setBtnBusy(pricingSubmitBtn, false);
       }
     });
+
+    function scheduleAdminWSReconnect() {
+      if (!currentToken || adminWsReconnectTimer) return;
+      const delay = WS_BACKOFF_MS[Math.min(adminWsReconnectAttempt, WS_BACKOFF_MS.length - 1)];
+      adminWsReconnectAttempt += 1;
+      adminWsReconnectTimer = setTimeout(() => {
+        adminWsReconnectTimer = null;
+        if (currentToken) connectAdminWS();
+      }, delay);
+    }
 
     function connectAdminWS() {
+      if (!currentToken) return;
+      if (adminWsReconnectTimer) {
+        clearTimeout(adminWsReconnectTimer);
+        adminWsReconnectTimer = null;
+      }
       if (adminWs) {
+        adminWs.onclose = null;
+        adminWs.onerror = null;
         try { adminWs.close(); } catch (_) {}
+        adminWs = null;
       }
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      adminWs = new WebSocket(`${proto}//${location.host}?room=${encodeURIComponent(roomSlug)}`);
-      adminWs.onmessage = (evt) => {
+      let ws;
+      try {
+        ws = new WebSocket(`${proto}//${location.host}?room=${encodeURIComponent(roomSlug)}`);
+      } catch (_) {
+        scheduleAdminWSReconnect();
+        return;
+      }
+      adminWs = ws;
+
+      ws.onopen = () => {
+        adminWsReconnectAttempt = 0;
+      };
+
+      ws.onmessage = (evt) => {
         try {
           const msg = JSON.parse(evt.data);
           if (msg.type === 'state' && msg.data?.theme && window.RokoTheme) {
@@ -492,11 +585,19 @@
           }
         } catch (_) {}
       };
+
+      ws.onerror = () => {
+        try { ws.close(); } catch (_) {}
+      };
+
+      ws.onclose = () => {
+        if (adminWs === ws) adminWs = null;
+        if (currentToken) scheduleAdminWSReconnect();
+      };
     }
 
     // Facturas que se concilian solas: modal + guardar RFC + CSV export
     let activeInvoiceOrder = null;
-    const invModal = document.getElementById('invoiceModal');
     window._openInvoice = (idx) => {
       const o = (window._adminOrders || [])[idx];
       if (!o || !invModal) return;
@@ -513,51 +614,81 @@
       document.getElementById('invRfc').value = o.rfcReceptor || 'XAXX010101000';
       document.getElementById('invRazon').value = o.razonSocial || 'PÚBLICO EN GENERAL';
       invModal.classList.add('open');
+      invModal.setAttribute('aria-hidden', 'false');
     };
 
-    document.getElementById('closeInvBtn')?.addEventListener('click', () => invModal?.classList.remove('open'));
-    invModal?.addEventListener('click', (e) => { if (e.target === invModal) invModal.classList.remove('open'); });
+    document.getElementById('closeInvBtn')?.addEventListener('click', closeInvoiceModal);
+    invModal?.addEventListener('click', (e) => { if (e.target === invModal) closeInvoiceModal(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && invModal && invModal.classList.contains('open')) {
+        closeInvoiceModal();
+      }
+    });
     document.getElementById('printInvBtn')?.addEventListener('click', () => window.print());
 
-    document.getElementById('fiscalForm')?.addEventListener('submit', async (e) => {
+    fiscalFormEl?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!activeInvoiceOrder) return;
-      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/invoices/${encodeURIComponent(activeInvoiceOrder.id)}/fiscal`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-admin-token': currentToken },
-        body: JSON.stringify({
-          rfcReceptor: document.getElementById('invRfc').value.trim(),
-          razonSocial: document.getElementById('invRazon').value.trim()
-        })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        showToast('Datos fiscales guardados en comprobante', 'success');
-        invModal.classList.remove('open');
-        loadDashboard();
-      } else {
-        showToast(data.error || 'RFC inválido', 'error');
+      if (!activeInvoiceOrder || (fiscalSubmitBtn && fiscalSubmitBtn.disabled)) return;
+      setBtnBusy(fiscalSubmitBtn, true);
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/invoices/${encodeURIComponent(activeInvoiceOrder.id)}/fiscal`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-admin-token': currentToken },
+          body: JSON.stringify({
+            rfcReceptor: document.getElementById('invRfc').value.trim(),
+            razonSocial: document.getElementById('invRazon').value.trim()
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          forceLockUI(data.error || 'Sesión expirada. Ingresa tu PIN.');
+          return;
+        }
+        if (res.ok) {
+          showToast('Datos fiscales guardados en comprobante', 'success');
+          closeInvoiceModal();
+          await loadDashboard();
+        } else {
+          showToast(data.error || 'RFC inválido', 'error');
+        }
+      } catch (_) {
+        showToast('Error de conexión al guardar datos fiscales', 'error');
+      } finally {
+        setBtnBusy(fiscalSubmitBtn, false);
       }
     });
 
-    document.getElementById('exportCsvBtn')?.addEventListener('click', async () => {
-      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/invoices/csv`, {
-        headers: { 'x-admin-token': currentToken }
-      });
-      if (!res.ok) {
-        showToast('No se pudo exportar el CSV', 'error');
-        return;
+    exportCsvBtn?.addEventListener('click', async () => {
+      if (exportCsvBtn.disabled) return;
+      setBtnBusy(exportCsvBtn, true);
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/invoices/csv`, {
+          headers: { 'x-admin-token': currentToken }
+        });
+        if (res.status === 401) {
+          const data = await res.json().catch(() => ({}));
+          forceLockUI(data.error || 'Sesión expirada. Ingresa tu PIN.');
+          return;
+        }
+        if (!res.ok) {
+          showToast('No se pudo exportar el CSV', 'error');
+          return;
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `conciliacion-${roomSlug}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('Corte conciliado descargado (.csv)', 'success');
+      } catch (_) {
+        showToast('Error de conexión al exportar el CSV', 'error');
+      } finally {
+        setBtnBusy(exportCsvBtn, false);
       }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `conciliacion-${roomSlug}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      showToast('Corte conciliado descargado (.csv)', 'success');
     });
 
     if (currentToken) {

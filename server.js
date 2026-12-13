@@ -13,6 +13,7 @@ const { searchYouTube, extractYouTubeId, fetchYouTubeMeta, parseExternalMusicUrl
 
 const PORT = Number(process.env.PORT) || 3000;
 const app = express();
+app.set('trust proxy', 1);
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
@@ -22,21 +23,69 @@ const subscribedRooms = new Set();
 
 // Seguridad: protección contra fuerza bruta en PIN, sesión única de admin por sala y límite de creación de salas
 const PIN_MAX_FAILS = 5;
+const PIN_SLUG_MAX_FAILS = 20;
 const PIN_LOCK_MS = 15 * 60 * 1000; // 15 min
 const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas (turno completo)
 const ROOM_CREATE_MAX_HOUR = 3;
 const ROOM_CREATE_MAX_DAY = 8;
 
+const MAX_PIN_ATTEMPTS = 5000;
+const MAX_PIN_SLUG_ATTEMPTS = 2000;
+const MAX_ADMIN_SESSIONS = 2000;
+const MAX_ROOM_CREATIONS = 5000;
+
 const pinAttemptStore = new Map(); // key: `${ip}:${slug}` -> { fails, lockedUntil, lastFailAt }
+const pinSlugAttemptStore = new Map(); // key: slug -> { fails, lockedUntil, lastFailAt }
 const activeAdminSessions = new Map(); // key: slug -> { token, sessionId, ip, createdAt, lastSeenAt }
 const roomCreationStore = new Map(); // key: ip -> number[] timestamps
 
-function getClientIp(req) {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) {
-    return fwd.split(',')[0].trim();
+function setBoundedMap(map, key, value, maxSize) {
+  if (map.has(key)) {
+    map.delete(key);
   }
-  return req.socket?.remoteAddress || 'unknown';
+  while (map.size >= maxSize) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
+  }
+  map.set(key, value);
+}
+
+function pruneSecurityStores() {
+  const now = Date.now();
+  const dayAgo = now - 24 * 60 * 60 * 1000;
+
+  for (const [k, rec] of pinAttemptStore) {
+    if ((rec.lockedUntil && now >= rec.lockedUntil) || (!rec.lockedUntil && now - rec.lastFailAt >= PIN_LOCK_MS)) {
+      pinAttemptStore.delete(k);
+    }
+  }
+  for (const [k, rec] of pinSlugAttemptStore) {
+    if ((rec.lockedUntil && now >= rec.lockedUntil) || (!rec.lockedUntil && now - rec.lastFailAt >= PIN_LOCK_MS)) {
+      pinSlugAttemptStore.delete(k);
+    }
+  }
+  for (const [slug, sess] of activeAdminSessions) {
+    if (now - sess.lastSeenAt > ADMIN_SESSION_TTL_MS) {
+      activeAdminSessions.delete(slug);
+    }
+  }
+  for (const [ip, list] of roomCreationStore) {
+    const fresh = list.filter((ts) => ts > dayAgo);
+    if (fresh.length === 0) {
+      roomCreationStore.delete(ip);
+    } else if (fresh.length !== list.length) {
+      roomCreationStore.set(ip, fresh);
+    }
+  }
+}
+
+const securityPruneTimer = setInterval(pruneSecurityStores, 10 * 60 * 1000);
+securityPruneTimer.unref();
+server.on('close', () => clearInterval(securityPruneTimer));
+
+function getClientIp(req) {
+  return req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
 function safeEqualString(a, b) {
@@ -51,7 +100,11 @@ function checkRoomCreationLimit(ip) {
   const dayAgo = now - 24 * 60 * 60 * 1000;
   const hourAgo = now - 60 * 60 * 1000;
   const list = (roomCreationStore.get(ip) || []).filter((ts) => ts > dayAgo);
-  roomCreationStore.set(ip, list);
+  if (list.length === 0) {
+    roomCreationStore.delete(ip);
+  } else {
+    setBoundedMap(roomCreationStore, ip, list, MAX_ROOM_CREATIONS);
+  }
   const lastHourCount = list.filter((ts) => ts > hourAgo).length;
   if (lastHourCount >= ROOM_CREATE_MAX_HOUR) {
     return `Límite de seguridad: máximo ${ROOM_CREATE_MAX_HOUR} salas por hora desde esta conexión.`;
@@ -67,12 +120,11 @@ function recordRoomCreation(ip) {
   const dayAgo = now - 24 * 60 * 60 * 1000;
   const list = (roomCreationStore.get(ip) || []).filter((ts) => ts > dayAgo);
   list.push(now);
-  roomCreationStore.set(ip, list);
+  setBoundedMap(roomCreationStore, ip, list, MAX_ROOM_CREATIONS);
 }
 
-function checkPinRateLimit(ip, slug) {
-  const key = `${ip}:${slug}`;
-  const rec = pinAttemptStore.get(key);
+function checkSinglePinBucket(store, key) {
+  const rec = store.get(key);
   if (!rec) return null;
   const now = Date.now();
   if (rec.lockedUntil && now < rec.lockedUntil) {
@@ -84,22 +136,36 @@ function checkPinRateLimit(ip, slug) {
     };
   }
   if (rec.lockedUntil && now >= rec.lockedUntil) {
-    pinAttemptStore.delete(key);
+    store.delete(key);
   }
   return null;
 }
 
+function checkPinRateLimit(ip, slug) {
+  return (
+    checkSinglePinBucket(pinAttemptStore, `${ip}:${slug}`) ||
+    checkSinglePinBucket(pinSlugAttemptStore, slug)
+  );
+}
+
 async function registerPinFailure(ip, slug) {
-  const key = `${ip}:${slug}`;
+  const ipKey = `${ip}:${slug}`;
   const now = Date.now();
-  const prev = pinAttemptStore.get(key);
-  const fails = prev && now - prev.lastFailAt < PIN_LOCK_MS ? prev.fails + 1 : 1;
-  const lockedUntil = fails >= PIN_MAX_FAILS ? now + PIN_LOCK_MS : 0;
-  pinAttemptStore.set(key, { fails, lastFailAt: now, lockedUntil });
+
+  const prevIp = pinAttemptStore.get(ipKey);
+  const ipFails = prevIp && now - prevIp.lastFailAt < PIN_LOCK_MS ? prevIp.fails + 1 : 1;
+  const ipLockedUntil = ipFails >= PIN_MAX_FAILS ? now + PIN_LOCK_MS : 0;
+  setBoundedMap(pinAttemptStore, ipKey, { fails: ipFails, lastFailAt: now, lockedUntil: ipLockedUntil }, MAX_PIN_ATTEMPTS);
+
+  const prevSlug = pinSlugAttemptStore.get(slug);
+  const slugFails = prevSlug && now - prevSlug.lastFailAt < PIN_LOCK_MS ? prevSlug.fails + 1 : 1;
+  const slugLockedUntil = slugFails >= PIN_SLUG_MAX_FAILS ? now + PIN_LOCK_MS : 0;
+  setBoundedMap(pinSlugAttemptStore, slug, { fails: slugFails, lastFailAt: now, lockedUntil: slugLockedUntil }, MAX_PIN_SLUG_ATTEMPTS);
+
   // Retraso anti-script
   await new Promise((r) => setTimeout(r, 350));
-  const remaining = Math.max(0, PIN_MAX_FAILS - fails);
-  if (lockedUntil) {
+  const remaining = Math.max(0, Math.min(PIN_MAX_FAILS - ipFails, PIN_SLUG_MAX_FAILS - slugFails));
+  if (ipLockedUntil || slugLockedUntil) {
     return {
       status: 429,
       message: 'Demasiados intentos fallidos. Panel bloqueado 15 min por seguridad.'
@@ -113,6 +179,7 @@ async function registerPinFailure(ip, slug) {
 
 function clearPinFailures(ip, slug) {
   pinAttemptStore.delete(`${ip}:${slug}`);
+  pinSlugAttemptStore.delete(slug);
 }
 
 function sanitizeText(input, maxLen = 100) {
@@ -149,48 +216,63 @@ async function getRoomQueueOrThrow(slug = 'astralx') {
 
 async function enqueueOrderIfNeeded(order, amountOverride) {
   if (!order || order.enqueued) return null;
-  order.enqueued = true;
+  if (order._enqueuePromise) {
+    return order._enqueuePromise;
+  }
 
-  const meta = order.metadata || {};
-  const roomSlug = normalizeSlug(meta.room) || 'astralx';
-  const queue = await getRoomQueueOrThrow(roomSlug);
-  const targetQueue = queue || (await getRoomQueueOrThrow('astralx'));
+  const work = (async () => {
+    const meta = order.metadata || {};
+    const roomSlug = normalizeSlug(meta.room) || 'astralx';
+    const queue = await getRoomQueueOrThrow(roomSlug);
+    const targetQueue = queue || (await getRoomQueueOrThrow('astralx'));
 
-  const result = targetQueue.enqueuePaidSong({
-    orderId: order.id,
-    songId: meta.songId,
-    title: meta.title,
-    artist: meta.artist,
-    youtubeId: meta.youtubeId,
-    coverColor: meta.coverColor,
-    requestedBy: meta.requestedBy,
-    amount: amountOverride || order.amount,
-    priority: meta.priority === true || meta.priority === 'true',
-    transactionId: order.transactionId
-  });
+    const result = targetQueue.enqueuePaidSong({
+      orderId: order.id,
+      songId: meta.songId,
+      title: meta.title,
+      artist: meta.artist,
+      youtubeId: meta.youtubeId,
+      coverColor: meta.coverColor,
+      requestedBy: meta.requestedBy,
+      amount: amountOverride || order.amount,
+      priority: meta.priority === true || meta.priority === 'true',
+      transactionId: order.transactionId
+    });
 
-  if (!result) return null;
+    order.enqueued = true;
 
-  db.markOrderPaidDb({
-    id: order.id,
-    roomSlug: targetQueue.slug,
-    transactionId: order.transactionId,
-    amount: amountOverride || order.amount,
-    queueStatus: result.queueStatus,
-    metadata: {
-      ...meta,
-      orderType: order.type || 'qr',
-      concept: order.concept,
-      numRef: order.numRef
+    if (!result) return null;
+
+    db.markOrderPaidDb({
+      id: order.id,
+      roomSlug: targetQueue.slug,
+      transactionId: order.transactionId,
+      amount: amountOverride || order.amount,
+      queueStatus: result.queueStatus,
+      metadata: {
+        ...meta,
+        orderType: order.type || 'qr',
+        concept: order.concept,
+        numRef: order.numRef
+      }
+    }).catch((err) => console.error('Error guardando pago en Neon:', err.message));
+
+    broadcastEventToRoom(targetQueue.slug, 'payment_confirmed', {
+      orderId: order.id,
+      song: result.entry
+    });
+
+    return result.entry;
+  })();
+
+  order._enqueuePromise = work;
+  try {
+    return await work;
+  } finally {
+    if (order._enqueuePromise === work) {
+      delete order._enqueuePromise;
     }
-  }).catch((err) => console.error('Error guardando pago en Neon:', err.message));
-
-  broadcastEventToRoom(targetQueue.slug, 'payment_confirmed', {
-    orderId: order.id,
-    song: result.entry
-  });
-
-  return result.entry;
+  }
 }
 
 // Webhook de Pey requiere rawBody ANTES de express.json() para verificar firma Standard Webhooks
@@ -209,22 +291,28 @@ app.post('/api/webhooks/pey', express.raw({ type: 'application/json', limit: '64
     const eventType = event?.type || event?.event || '';
     const payload = event?.data || event;
 
-    if (eventType === 'codi.qr.payment_received' || payload?.codiQrId) {
-      const codiQrId = payload.codiQrId || payload.id;
-      const result =
-        peyService.markOrderPaid(codiQrId, payload.transactionId) ||
-        peyService.recoverPaidOrder({
-          id: codiQrId,
-          transactionId: payload.transactionId,
-          amount: payload.amount,
-          concept: payload.concept,
-          numRef: payload.numRef,
-          metadata: payload.metadata?.externalMetadata || payload.metadata,
-          type: 'qr'
-        });
+    const isQrPayment =
+      eventType === 'codi.qr.payment_received' ||
+      (!eventType && Boolean(payload?.codiQrId) && String(payload?.status || '').toUpperCase() === 'PAID');
 
-      if (result) {
-        await enqueueOrderIfNeeded(result.order, payload.amount);
+    if (isQrPayment) {
+      const codiQrId = payload?.codiQrId || payload?.id;
+      if (codiQrId) {
+        const result =
+          peyService.markOrderPaid(codiQrId, payload.transactionId) ||
+          peyService.recoverPaidOrder({
+            id: codiQrId,
+            transactionId: payload.transactionId,
+            amount: payload.amount,
+            concept: payload.concept,
+            numRef: payload.numRef,
+            metadata: payload.metadata?.externalMetadata || payload.metadata,
+            type: 'qr'
+          });
+
+        if (result) {
+          await enqueueOrderIfNeeded(result.order, payload.amount);
+        }
       }
     } else if (eventType === 'codi.pn.payment_received' && (payload?.transactionId || payload?.id)) {
       const txId = payload.transactionId || payload.id;
@@ -252,6 +340,10 @@ app.post('/api/webhooks/pey', express.raw({ type: 'application/json', limit: '64
   }
 });
 
+// Límite ampliado solo para creación de sala / tema (soporta logo base64 hasta ~160 KB)
+const largeJsonParser = express.json({ limit: '256kb' });
+app.post('/api/rooms', largeJsonParser);
+app.post('/api/rooms/:slug/theme', largeJsonParser);
 app.use(express.json({ limit: '64kb' }));
 app.use((err, req, res, next) => {
   if (err?.type === 'entity.too.large') {
@@ -317,13 +409,18 @@ app.get('/api/ping', (req, res) => {
 });
 
 app.get('/api/catalog', async (req, res) => {
-  const q = sanitizeText(req.query.q, 220);
-  const queue = await getRoomQueueOrThrow(req.query.room || 'astralx');
-  if (!queue) return res.status(404).json({ error: 'Sala no encontrada' });
-  res.json({
-    songs: queue.getCatalog(q),
-    pricing: queue.pricing
-  });
+  try {
+    const q = sanitizeText(req.query.q, 220);
+    const queue = await getRoomQueueOrThrow(req.query.room || 'astralx');
+    if (!queue) return res.status(404).json({ error: 'Sala no encontrada' });
+    res.json({
+      songs: queue.getCatalog(q),
+      pricing: queue.pricing
+    });
+  } catch (err) {
+    console.error('Error cargando catálogo:', err.message);
+    res.status(500).json({ error: 'No se pudo cargar el catálogo' });
+  }
 });
 
 // API Multi-Salas
@@ -349,6 +446,7 @@ app.get('/api/rooms', async (req, res) => {
 });
 
 app.post('/api/rooms', async (req, res) => {
+  let slug = '';
   try {
     const clientIp = getClientIp(req);
     const limitErr = checkRoomCreationLimit(clientIp);
@@ -359,9 +457,11 @@ app.post('/api/rooms', async (req, res) => {
     const name = sanitizeText(req.body?.name, 48);
     const venueType = sanitizeText(req.body?.venueType || 'Cafetería / Bar', 32) || 'Cafetería / Bar';
     const rawSlug = sanitizeText(req.body?.slug || name, 40);
-    const slug = normalizeSlug(rawSlug);
-    const normalPrice = Number(req.body?.normalPrice ?? 0.01);
-    const vipPrice = Number(req.body?.vipPrice ?? 0.05);
+    slug = normalizeSlug(rawSlug);
+    const rawNormalPrice = Number(req.body?.normalPrice ?? 0.01);
+    const rawVipPrice = Number(req.body?.vipPrice ?? 0.05);
+    const normalPrice = Number.isFinite(rawNormalPrice) ? Math.round(rawNormalPrice * 100) / 100 : NaN;
+    const vipPrice = Number.isFinite(rawVipPrice) ? Math.round(rawVipPrice * 100) / 100 : NaN;
     const adminPin = sanitizeText(req.body?.adminPin || '1234', 12);
     const theme = req.body?.theme ? normalizeTheme(req.body.theme) : undefined;
 
@@ -387,21 +487,25 @@ app.post('/api/rooms', async (req, res) => {
         return res.status(409).json({ error: `Ya existe una sala con el enlace /s/${slug}` });
       }
       const created = await db.createRoom({ slug, name, venueType, normalPrice, vipPrice, adminPin, theme });
-      const q = roomManager.createInMemoryQueue(created);
+      const { adminPin: _omitPin, ...publicRoom } = created;
+      const q = roomManager.createInMemoryQueue({ ...publicRoom, adminPin });
       ensureRoomSubscription(q);
       recordRoomCreation(clientIp);
-      return res.status(201).json({ room: created });
+      return res.status(201).json({ room: publicRoom });
     }
 
     if (roomManager.rooms.has(slug)) {
       return res.status(409).json({ error: `Ya existe una sala con el enlace /s/${slug}` });
     }
-    const created = { slug, name, venueType, normalPrice, vipPrice, theme: normalizeTheme(theme) };
-    const q = roomManager.createInMemoryQueue(created);
+    const publicRoom = { slug, name, venueType, normalPrice, vipPrice, theme: normalizeTheme(theme) };
+    const q = roomManager.createInMemoryQueue({ ...publicRoom, adminPin });
     ensureRoomSubscription(q);
     recordRoomCreation(clientIp);
-    return res.status(201).json({ room: created });
+    return res.status(201).json({ room: publicRoom });
   } catch (err) {
+    if (err?.code === '23505') {
+      return res.status(409).json({ error: `Ya existe una sala con el enlace /s/${slug}` });
+    }
     console.error('Error creando sala:', err.message);
     return res.status(500).json({ error: 'No se pudo crear la sala' });
   }
@@ -419,7 +523,7 @@ async function resolveRoomForAuth(slug) {
       venueType: q.venueType,
       normalPrice: q.pricing.normal.amount,
       vipPrice: q.pricing.priority.amount,
-      adminPin: '1234'
+      adminPin: q.getAdminPin()
     };
   }
   if (slug === 'astralx') {
@@ -454,13 +558,18 @@ app.post('/api/rooms/:slug/admin/login', async (req, res) => {
     const sessionId = crypto.randomBytes(8).toString('hex');
     const hadPrevious = activeAdminSessions.has(slug);
 
-    activeAdminSessions.set(slug, {
-      token,
-      sessionId,
-      ip,
-      createdAt: Date.now(),
-      lastSeenAt: Date.now()
-    });
+    setBoundedMap(
+      activeAdminSessions,
+      slug,
+      {
+        token,
+        sessionId,
+        ip,
+        createdAt: Date.now(),
+        lastSeenAt: Date.now()
+      },
+      MAX_ADMIN_SESSIONS
+    );
 
     if (hadPrevious) {
       broadcastEventToRoom(slug, 'admin_session_replaced', { activeSessionId: sessionId });
@@ -593,8 +702,10 @@ app.post('/api/rooms/:slug/pricing', async (req, res) => {
   try {
     const room = await authorizeAdmin(req, res);
     if (!room) return;
-    const normalPrice = Number(req.body?.normalPrice);
-    const vipPrice = Number(req.body?.vipPrice);
+    const rawNormalPrice = Number(req.body?.normalPrice);
+    const rawVipPrice = Number(req.body?.vipPrice);
+    const normalPrice = Number.isFinite(rawNormalPrice) ? Math.round(rawNormalPrice * 100) / 100 : NaN;
+    const vipPrice = Number.isFinite(rawVipPrice) ? Math.round(rawVipPrice * 100) / 100 : NaN;
     if (!Number.isFinite(normalPrice) || normalPrice < 0.01 || normalPrice > 5000) {
       return res.status(400).json({ error: 'Precio normal inválido' });
     }
@@ -669,7 +780,15 @@ app.get('/api/rooms/:slug/invoices/csv', async (req, res) => {
     const room = await authorizeAdmin(req, res);
     if (!room) return;
     const rows = db.isDbEnabled() ? await db.listReconciledInvoices(room.slug) : [];
-    const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csvEsc = (v) => {
+      let s = String(v ?? '');
+      const startsDangerous = /^[=+\-@\t\r]/.test(s);
+      s = s.replace(/[\r\n]+/g, ' ');
+      if (startsDangerous || /^[=+\-@\t]/.test(s)) {
+        s = `'${s}`;
+      }
+      return `"${s.replace(/"/g, '""')}"`;
+    };
     const header = [
       'Folio', 'Fecha_Pago', 'Concepto', 'Modalidad', 'Subtotal_MXN', 'IVA_16_MXN', 'Total_MXN',
       'Ref_CoDi', 'Transaccion_Pey', 'RFC_Receptor', 'Razon_Social', 'Conciliacion'
@@ -717,8 +836,15 @@ app.get('/api/youtube/search', async (req, res) => {
 // QR dinámico para que /screen muestre el enlace hacia la vista móvil de su sala
 app.get('/api/room-qr', async (req, res) => {
   try {
-    const protocol = req.headers['x-forwarded-proto'] || req.protocol;
-    const host = req.headers['x-forwarded-host'] || req.get('host');
+    const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const protocol = rawProto === 'https' ? 'https' : 'http';
+    const host = sanitizeText(
+      String(req.headers['x-forwarded-host'] || req.get('host') || `localhost:${PORT}`).split(',')[0],
+      200
+    );
     const roomSlug = normalizeSlug(req.query.room) || 'astralx';
     const defaultUrl = `${protocol}://${host}/s/${roomSlug}`;
     let targetUrl = defaultUrl;
@@ -994,28 +1120,38 @@ app.get('/api/codi/status/:id', async (req, res) => {
 
 // Simular pago en Modo Demo (solo disponible cuando peyService.isDemoMode === true)
 app.post('/api/codi/demo-pay/:id', async (req, res) => {
-  if (!peyService.isDemoMode) {
-    return res.status(403).json({ error: 'Simulación deshabilitada en modo producción' });
-  }
-  const id = sanitizeText(req.params.id, 128);
-  if (!id) return res.status(400).json({ error: 'ID inválido' });
+  try {
+    if (!peyService.isDemoMode) {
+      return res.status(403).json({ error: 'Simulación deshabilitada en modo producción' });
+    }
+    const id = sanitizeText(req.params.id, 128);
+    if (!id) return res.status(400).json({ error: 'ID inválido' });
 
-  const result = peyService.markOrderPaid(id, `demo_tx_${Date.now()}`);
-  if (!result) {
-    return res.status(404).json({ error: 'Cobro demo no encontrado' });
+    const result = peyService.markOrderPaid(id, `demo_tx_${Date.now()}`);
+    if (!result) {
+      return res.status(404).json({ error: 'Cobro demo no encontrado' });
+    }
+    const { order } = result;
+    await enqueueOrderIfNeeded(order);
+    res.json({ ok: true, status: 'PAID', transactionId: order.transactionId });
+  } catch (err) {
+    console.error('Error en demo-pay:', err.message);
+    res.status(500).json({ error: 'No se pudo completar el pago demo' });
   }
-  const { order } = result;
-  await enqueueOrderIfNeeded(order);
-  res.json({ ok: true, status: 'PAID', transactionId: order.transactionId });
 });
 
 // Controles de pantalla del local (siguiente canción)
 app.post('/api/screen/next', async (req, res) => {
-  const roomSlug = normalizeSlug(req.body?.room || req.query.room) || 'astralx';
-  const queue = await getRoomQueueOrThrow(roomSlug);
-  if (!queue) return res.status(404).json({ error: 'Sala no encontrada' });
-  const next = queue.skipCurrent();
-  res.json({ ok: true, nowPlaying: next });
+  try {
+    const roomSlug = normalizeSlug(req.body?.room || req.query.room) || 'astralx';
+    const queue = await getRoomQueueOrThrow(roomSlug);
+    if (!queue) return res.status(404).json({ error: 'Sala no encontrada' });
+    const next = queue.skipCurrent();
+    res.json({ ok: true, nowPlaying: next });
+  } catch (err) {
+    console.error('Error avanzando canción:', err.message);
+    res.status(500).json({ error: 'No se pudo avanzar a la siguiente canción' });
+  }
 });
 
 // WebSockets por sala: sincronización en tiempo real + heartbeat
@@ -1070,6 +1206,7 @@ wss.on('connection', async (ws, req) => {
 
   try {
     const queue = await getRoomQueueOrThrow(roomSlug);
+    if (ws.readyState !== 1) return;
     if (!queue) {
       ws.send(JSON.stringify({ type: 'error', error: 'Sala no encontrada' }));
       return;

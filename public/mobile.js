@@ -6,6 +6,7 @@ let searchTimer = null;
 let toastTimer = null;
 let reconnectTimer = null;
 let reconnectAttempt = 0;
+let wsFatalError = false;
 let isDemoMode = true;
 
 let modalSessionId = 0;
@@ -213,7 +214,7 @@ function renderHistory() {
     currentDisplayedSongs = [];
     songListEl.innerHTML = `
       <div class="list-empty">
-        Busca cualquier canción en YouTube <span class="dir-mobile">arriba</span><span class="dir-desktop">a la derecha</span> para pedirla con CoDi. Tus pedidos recientes aparecerán aquí.
+        Busca cualquier canción en YouTube <span class="dir-mobile">arriba</span><span class="dir-desktop">a la izquierda</span> para pedirla con CoDi. Tus pedidos recientes aparecerán aquí.
       </div>`;
     return;
   }
@@ -477,7 +478,12 @@ if (pushPhoneInput) {
 if (sendPushBtn) {
   sendPushBtn.addEventListener('click', async () => {
     if (pushInFlight || !currentPendingSong || !currentOrderId) return;
-    const phone = (pushPhoneInput?.value || '').replace(/\D/g, '');
+    let phone = (pushPhoneInput?.value || '').replace(/\D/g, '');
+    if (phone.length === 13 && phone.startsWith('521')) {
+      phone = phone.slice(3);
+    } else if (phone.length === 12 && phone.startsWith('52')) {
+      phone = phone.slice(2);
+    }
     if (!/^\d{10}$/.test(phone)) {
       setInlineError(pushPhoneErrorEl, pushPhoneInput, 'Ingresa tu número celular de 10 dígitos');
       pushPhoneInput?.focus();
@@ -682,7 +688,7 @@ if (searchInputEl) {
 
 // WebSocket en vivo con reconexión exponencial acotada
 function scheduleReconnect() {
-  if (reconnectTimer) return;
+  if (wsFatalError || reconnectTimer) return;
   const delay = WS_BACKOFF_MS[Math.min(reconnectAttempt, WS_BACKOFF_MS.length - 1)];
   reconnectAttempt += 1;
   reconnectTimer = setTimeout(() => {
@@ -691,7 +697,36 @@ function scheduleReconnect() {
   }, delay);
 }
 
+function handleWsRoomError(message) {
+  wsFatalError = true;
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  setConnectionBannerVisible(false);
+  const errText = message || 'Esta sala no existe o ya no está disponible.';
+  if (modeBadgeEl) {
+    modeBadgeEl.textContent = 'Sala no encontrada';
+    modeBadgeEl.className = 'badge badge-demo';
+  }
+  if (nowPlayingCardEl) {
+    nowPlayingCardEl.classList.remove('is-playing');
+  }
+  if (nowPlayingTitleEl) {
+    nowPlayingTitleEl.textContent = 'Sala no encontrada';
+  }
+  if (nowPlayingMetaEl) {
+    nowPlayingMetaEl.textContent = errText;
+  }
+  if (songListEl) {
+    currentDisplayedSongs = [];
+    songListEl.innerHTML = `<div class="list-empty">${escapeHtml(errText)}</div>`;
+  }
+  showToast(errText, 'error');
+}
+
 function connectWS() {
+  if (wsFatalError) return;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   let ws;
   try {
@@ -714,6 +749,13 @@ function connectWS() {
     } catch (_) {
       return;
     }
+    if (msg.type === 'error') {
+      handleWsRoomError(msg.error || msg.message);
+      try {
+        ws.close();
+      } catch (_) {}
+      return;
+    }
     if (msg.type === 'state' && msg.data) {
       updateStateUI(msg.data);
     } else if (msg.type === 'event' && msg.event === 'payment_confirmed') {
@@ -730,6 +772,7 @@ function connectWS() {
   };
 
   ws.onclose = () => {
+    if (wsFatalError) return;
     setConnectionBannerVisible(true);
     scheduleReconnect();
   };

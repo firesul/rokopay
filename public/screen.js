@@ -9,6 +9,7 @@ let errorSkipTimer = null;
 let autoplayCheckTimer = null;
 let reconnectTimer = null;
 let reconnectAttempt = 0;
+let wsFatalError = false;
 let hasActiveSession = false;
 let currentRoomName = '';
 let currentThemeState = null;
@@ -151,8 +152,15 @@ async function advanceToNextSong() {
   }
 }
 
+function stopPlaybackWatchdog() {
+  if (playbackWatchdog) {
+    clearInterval(playbackWatchdog);
+    playbackWatchdog = null;
+  }
+}
+
 function startPlaybackWatchdog() {
-  if (playbackWatchdog) clearInterval(playbackWatchdog);
+  stopPlaybackWatchdog();
   playbackWatchdog = setInterval(() => {
     if (!activeQueueId || !ytPlayer) return;
     try {
@@ -259,7 +267,7 @@ if (!ytReady) {
 
 // Respaldo directo de postMessage de YouTube por si onStateChange no se dispara
 window.addEventListener('message', (event) => {
-  if (!event.origin || !event.origin.includes('youtube.com')) return;
+  if (event.origin !== 'https://www.youtube.com' && event.origin !== 'https://www.youtube-nocookie.com') return;
   try {
     const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
     if (
@@ -337,7 +345,7 @@ function playYouTube(youtubeId) {
     pendingYoutubeId = youtubeId;
     ytPlayerContainer.innerHTML = `
       <iframe
-        src="https://www.youtube.com/embed/${encodeURIComponent(youtubeId)}?autoplay=1&rel=0&enablejsapi=1"
+        src="https://www.youtube.com/embed/${encodeURIComponent(youtubeId)}?autoplay=1&rel=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}"
         allow="autoplay; encrypted-media"
         allowfullscreen>
       </iframe>`;
@@ -435,6 +443,7 @@ function renderScreenState(state) {
   } else {
     activeQueueId = null;
     pendingYoutubeId = null;
+    stopPlaybackWatchdog();
     clearPlaybackTimers();
     hidePlayerOverlay();
     if (ytPlayer && typeof ytPlayer.stopVideo === 'function') {
@@ -471,7 +480,7 @@ function renderScreenState(state) {
 }
 
 function scheduleReconnect() {
-  if (reconnectTimer) return;
+  if (wsFatalError || reconnectTimer) return;
   const delay = WS_BACKOFF_MS[Math.min(reconnectAttempt, WS_BACKOFF_MS.length - 1)];
   reconnectAttempt += 1;
   reconnectTimer = setTimeout(() => {
@@ -480,7 +489,34 @@ function scheduleReconnect() {
   }, delay);
 }
 
+function handleWsRoomError(message) {
+  wsFatalError = true;
+  hasActiveSession = false;
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  stopPlaybackWatchdog();
+  clearPlaybackTimers();
+  hidePlayerOverlay();
+  setConnectionBannerVisible(false);
+
+  const errText = message || 'Esta sala no existe o ya no está disponible.';
+  if (screenModeBadge) {
+    screenModeBadge.textContent = 'Sala no encontrada';
+    screenModeBadge.className = 'badge badge-demo';
+  }
+  if (stageTitle) stageTitle.textContent = 'Sala no encontrada';
+  if (stageMeta) stageMeta.textContent = errText;
+  if (queueCountBadge) queueCountBadge.textContent = 'Sin sala';
+  if (queueList) {
+    queueList.innerHTML = `<div class="queue-empty">${escapeHtml(errText)}</div>`;
+  }
+  showToast(errText, 'error');
+}
+
 function connectWS() {
+  if (wsFatalError) return;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   let ws;
   try {
@@ -503,6 +539,13 @@ function connectWS() {
     } catch (_) {
       return;
     }
+    if (msg.type === 'error') {
+      handleWsRoomError(msg.error || msg.message);
+      try {
+        ws.close();
+      } catch (_) {}
+      return;
+    }
     if (msg.type === 'state' && msg.data) {
       renderScreenState(msg.data);
     } else if (msg.type === 'event' && msg.event === 'payment_confirmed') {
@@ -520,6 +563,7 @@ function connectWS() {
   };
 
   ws.onclose = () => {
+    if (wsFatalError) return;
     setConnectionBannerVisible(true);
     scheduleReconnect();
   };

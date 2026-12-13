@@ -249,30 +249,60 @@
 
       this.resize = this.resize.bind(this);
       this.loop = this.loop.bind(this);
+      this.onVisibilityChange = this.onVisibilityChange.bind(this);
       window.addEventListener('resize', this.resize, { passive: true });
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
       window.addEventListener('pointermove', (e) => {
         this.pointer.x = e.clientX;
         this.pointer.y = e.clientY;
         this.pointer.active = true;
+        if (!this.reducedMotion && this.theme.bgStyle !== 'clean' && this.theme.bgStyle !== 'dots-static') {
+          this.requestDraw();
+        }
       }, { passive: true });
       window.addEventListener('pointerleave', () => {
         this.pointer.active = false;
+        if (this.theme.bgStyle !== 'clean' && this.theme.bgStyle !== 'dots-static') {
+          this.requestDraw();
+        }
       }, { passive: true });
       window.addEventListener('pointerdown', (e) => {
-        if (this.theme.bgStyle === 'clean' || this.reducedMotion) return;
+        if (this.theme.bgStyle === 'clean' || this.theme.bgStyle === 'dots-static' || this.reducedMotion) return;
         this.ripples.push({ x: e.clientX, y: e.clientY, r: 6, alpha: 1.0, age: 0 });
         if (this.ripples.length > 6) this.ripples.shift();
+        this.requestDraw();
       }, { passive: true });
 
       this.resize();
-      this.start();
+      if (this.needsContinuousLoop()) this.requestDraw();
+    }
+
+    needsContinuousLoop() {
+      const style = this.theme.bgStyle || 'dots-reactive';
+      if (document.hidden || this.reducedMotion || style === 'clean' || style === 'dots-static') {
+        return false;
+      }
+      if (style === 'pulse-grid' || this.ripples.length > 0) return true;
+      if (style === 'vinyl-reactive' && this.pointer.active) return true;
+      return false;
+    }
+
+    onVisibilityChange() {
+      if (document.hidden) {
+        this.stop();
+      } else {
+        this.requestDraw();
+      }
     }
 
     updateTheme(theme, isLight) {
       this.theme = { ...theme };
       this.isLight = Boolean(isLight);
-      if (this.reducedMotion || this.theme.bgStyle === 'dots-static' || this.theme.bgStyle === 'clean') {
-        this.drawFrame();
+      this.drawFrame();
+      if (this.needsContinuousLoop()) {
+        this.requestDraw();
+      } else {
+        this.stop();
       }
     }
 
@@ -286,21 +316,30 @@
       this.canvas.style.height = `${this.h}px`;
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       this.drawFrame();
+      if (this.needsContinuousLoop()) this.requestDraw();
     }
 
-    start() {
-      if (this.rafId) return;
+    requestDraw() {
+      if (this.rafId || document.hidden) return;
       this.rafId = requestAnimationFrame(this.loop);
+    }
+
+    stop() {
+      if (!this.rafId) return;
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
     }
 
     loop(ts) {
+      this.rafId = null;
       this.time = ts * 0.001;
-      if (!document.hidden && this.theme.bgStyle !== 'clean') {
-        if (!this.reducedMotion) {
-          this.drawFrame();
-        }
+      if (document.hidden) return;
+      if (this.theme.bgStyle !== 'clean') {
+        this.drawFrame();
       }
-      this.rafId = requestAnimationFrame(this.loop);
+      if (this.needsContinuousLoop()) {
+        this.rafId = requestAnimationFrame(this.loop);
+      }
     }
 
     drawFrame() {
@@ -486,7 +525,7 @@
       <div class="theme-studio-panel">
         <div class="theme-studio-head">
           <div>
-            <div class="theme-studio-kicker">ESTUDIO VISUAL · SALA /S/${slug.toUpperCase()}</div>
+            <div class="theme-studio-kicker" id="tsStudioKicker"></div>
             <h2 class="theme-studio-title">Personaliza tu Sala en Vivo</h2>
           </div>
           <button type="button" class="btn btn-ghost btn-compact" id="tsCloseBtn" aria-label="Cerrar">ESC ✕</button>
@@ -581,7 +620,7 @@
         <div class="ts-footer">
           <div class="ts-pin-wrap">
             <label for="tsPinInput">PIN de dueño</label>
-            <input id="tsPinInput" class="input ts-pin-input" type="password" inputmode="numeric" maxlength="8" placeholder="Ej. 1234" value="${savedPin}" />
+            <input id="tsPinInput" class="input ts-pin-input" type="password" inputmode="numeric" maxlength="8" placeholder="Ej. 1234" />
           </div>
           <div class="ts-actions">
             <button type="button" class="btn btn-ghost" id="tsResetBtn">Restablecer</button>
@@ -613,6 +652,20 @@
     const wmClearLogoBtn = wrap.querySelector('#tsWatermarkClearLogoBtn');
     const wmPreview = wrap.querySelector('#tsWatermarkPreview');
     const pinInput = wrap.querySelector('#tsPinInput');
+    const kickerEl = wrap.querySelector('#tsStudioKicker');
+
+    if (kickerEl) kickerEl.textContent = `ESTUDIO VISUAL · SALA /S/${slug.toUpperCase()}`;
+    if (pinInput) pinInput.value = savedPin;
+
+    function isValidHttpUrl(val) {
+      if (!val) return false;
+      try {
+        const u = new URL(val);
+        return u.protocol === 'http:' || u.protocol === 'https:';
+      } catch (_) {
+        return false;
+      }
+    }
 
     function renderWatermarkPreview(logoSrc) {
       wmPreview.textContent = '';
@@ -629,17 +682,20 @@
     }
 
     function syncInputsFrom(t) {
-      bgIn.value = t.bg;
-      surfIn.value = t.surface;
-      accIn.value = t.accent;
-      secIn.value = t.secondary;
-      txtIn.value = t.text;
-      bgStyleSel.value = t.bgStyle || 'dots-reactive';
-      densitySel.value = t.dotDensity || 'normal';
-      wmModeSel.value = t.watermarkMode || 'name';
-      wmTextIn.value = t.watermarkText || '';
+      const active = document.activeElement;
+      if (active !== bgIn) bgIn.value = t.bg;
+      if (active !== surfIn) surfIn.value = t.surface;
+      if (active !== accIn) accIn.value = t.accent;
+      if (active !== secIn) secIn.value = t.secondary;
+      if (active !== txtIn) txtIn.value = t.text;
+      if (active !== bgStyleSel) bgStyleSel.value = t.bgStyle || 'dots-reactive';
+      if (active !== densitySel) densitySel.value = t.dotDensity || 'normal';
+      if (active !== wmModeSel) wmModeSel.value = t.watermarkMode || 'name';
+      if (active !== wmTextIn) wmTextIn.value = t.watermarkText || '';
       const logoVal = t.watermarkLogo || '';
-      wmLogoUrlIn.value = logoVal.startsWith('data:') ? '' : logoVal;
+      if (active !== wmLogoUrlIn) {
+        wmLogoUrlIn.value = logoVal.startsWith('data:') ? '' : logoVal;
+      }
       wmLogoUrlIn.placeholder = logoVal.startsWith('data:') ? 'Logo cargado desde archivo' : 'o pega URL de tu logo (https://...)';
       wmLogoRow.style.display = wmModeSel.value === 'none' ? 'none' : 'flex';
       wmTextIn.disabled = wmModeSel.value === 'none';
@@ -701,10 +757,20 @@
       el.addEventListener('change', () => previewDraft('custom'));
     });
 
-    [wmModeSel, wmTextIn, wmLogoUrlIn].forEach((el) => {
+    [wmModeSel, wmTextIn].forEach((el) => {
       el.addEventListener('input', () => previewDraft());
       el.addEventListener('change', () => previewDraft());
     });
+
+    const handleLogoUrlInput = () => {
+      const val = wmLogoUrlIn.value.trim();
+      if (isValidHttpUrl(val) && wmModeSel.value !== 'logo') {
+        wmModeSel.value = 'logo';
+      }
+      previewDraft();
+    };
+    wmLogoUrlIn.addEventListener('input', handleLogoUrlInput);
+    wmLogoUrlIn.addEventListener('change', handleLogoUrlInput);
 
     wmUploadBtn.addEventListener('click', () => wmLogoFile.click());
     wmClearLogoBtn.addEventListener('click', () => {
@@ -756,16 +822,38 @@
           const scale = Math.min(1, maxW / (img.width || maxW), maxH / (img.height || maxH));
           const w = Math.max(1, Math.round((img.width || maxW) * scale));
           const h = Math.max(1, Math.round((img.height || maxH) * scale));
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          ctx.clearRect(0, 0, w, h);
-          ctx.drawImage(img, 0, 0, w, h);
-          let dataUrl = canvas.toDataURL('image/webp', 0.88);
-          if (!dataUrl.startsWith('data:image/webp') || dataUrl.length > 150000) {
-            dataUrl = canvas.toDataURL('image/png');
-          }
+          const encodeCompressedLogo = (sourceImg, baseW, baseH) => {
+            const renderAt = (rw, rh, mime, quality) => {
+              const c = document.createElement('canvas');
+              c.width = Math.max(1, Math.round(rw));
+              c.height = Math.max(1, Math.round(rh));
+              const cx = c.getContext('2d');
+              cx.clearRect(0, 0, c.width, c.height);
+              cx.drawImage(sourceImg, 0, 0, c.width, c.height);
+              return c.toDataURL(mime, quality);
+            };
+
+            let out = renderAt(baseW, baseH, 'image/webp', 0.88);
+            if (out.startsWith('data:image/webp')) {
+              if (out.length <= 150000) return out;
+              out = renderAt(baseW, baseH, 'image/webp', 0.72);
+              if (out.length <= 150000) return out;
+            }
+
+            const attempts = [
+              { s: 1.0, q: 0.84 },
+              { s: 1.0, q: 0.7 },
+              { s: 0.78, q: 0.7 },
+              { s: 0.58, q: 0.62 }
+            ];
+            for (const att of attempts) {
+              out = renderAt(baseW * att.s, baseH * att.s, 'image/jpeg', att.q);
+              if (out.length <= 150000) return out;
+            }
+            return out;
+          };
+
+          const dataUrl = encodeCompressedLogo(img, w, h);
           if (dataUrl.length > 158000) {
             feedbackEl.textContent = 'La imagen es demasiado pesada; usa un logo más ligero o una URL.';
             feedbackEl.className = 'ts-feedback is-error';
@@ -857,6 +945,8 @@
   function openEditor() {
     const el = buildEditor();
     const slug = detectRoomSlug();
+    const kickerEl = el.querySelector('#tsStudioKicker');
+    if (kickerEl) kickerEl.textContent = `ESTUDIO VISUAL · SALA /S/${slug.toUpperCase()}`;
     const pinInput = el.querySelector('#tsPinInput');
     if (pinInput && !pinInput.value) {
       pinInput.value = sessionStorage.getItem('rokopay_pin_' + slug) || '';

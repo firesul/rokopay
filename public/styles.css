@@ -2062,3 +2062,91 @@ body {
   .dir-desktop { display: inline; }
   .dir-mobile { display: none; }
 }
+
+/* ==========================================================================
+   Print Styles (Clean white invoice receipt on /admin #invoiceModal)
+   ========================================================================== */
+@media print {
+  @page {
+    margin: 16mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  #rokoDotsBg,
+  #appToast,
+  #connectionBanner,
+  #rokoThemeStudio,
+  #rokoTransitionCurtain,
+  .admin-wrap {
+    display: none !important;
+  }
+
+  #invoiceModal,
+  #invoiceModal.open {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  #invoiceModal .modal {
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 20px 24px !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+    border: 1px solid #d4d4d8 !important;
+    border-radius: 8px !important;
+    box-shadow: none !important;
+    transform: none !important;
+  }
+
+  #invoiceModal .modal-kicker {
+    color: #047857 !important;
+  }
+
+  #invoiceModal #invFolio,
+  #invoiceModal #invConcept,
+  #invoiceModal #invRef,
+  #invoiceModal #invSubtotal,
+  #invoiceModal #invIva,
+  #invoiceModal #invTotal,
+  #invoiceModal .field-label {
+    color: #111111 !important;
+  }
+
+  #invoiceModal .invoice-summary-box {
+    background: #f8f9fa !important;
+    border-color: #d4d4d8 !important;
+    color: #111111 !important;
+  }
+
+  #invoiceModal .invoice-summary-box span {
+    color: #3f3f46 !important;
+  }
+
+  #invoiceModal .input {
+    background: #ffffff !important;
+    color: #111111 !important;
+    border: 1px solid #d4d4d8 !important;
+    box-shadow: none !important;
+  }
+
+  #invoiceModal .invoice-modal-actions,
+  #invoiceModal button {
+    display: none !important;
+  }
+}

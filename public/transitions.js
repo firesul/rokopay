@@ -182,17 +182,36 @@
     return curtain;
   }
 
+  let isNavigating = false;
+  let navTimer = null;
+  let safetyTimer = null;
+
   function clearCurtain() {
+    isNavigating = false;
+    if (navTimer) {
+      clearTimeout(navTimer);
+      navTimer = null;
+    }
+    if (safetyTimer) {
+      clearTimeout(safetyTimer);
+      safetyTimer = null;
+    }
     if (!curtain) return;
     curtain.classList.remove('is-entering');
     curtain.classList.add('is-leaving');
   }
 
-  document.addEventListener('DOMContentLoaded', () => {
+  function initTransitionReady() {
     document.body.classList.add('roko-page-enter');
     setTimeout(() => document.body.classList.remove('roko-page-enter'), 380);
     ensureCurtain();
-  });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initTransitionReady);
+  } else {
+    initTransitionReady();
+  }
 
   window.addEventListener('pageshow', clearCurtain);
 
@@ -217,12 +236,23 @@
     if (url.pathname === window.location.pathname && url.search === window.location.search) return;
 
     e.preventDefault();
+    if (isNavigating) return;
+    isNavigating = true;
+
     const el = ensureCurtain();
     el.classList.remove('is-leaving', 'is-entering');
     void el.offsetWidth;
     el.classList.add('is-entering');
 
-    setTimeout(() => {
+    if (navTimer) clearTimeout(navTimer);
+    if (safetyTimer) clearTimeout(safetyTimer);
+
+    safetyTimer = setTimeout(() => {
+      clearCurtain();
+    }, 3500);
+
+    navTimer = setTimeout(() => {
+      navTimer = null;
       window.location.href = url.href;
     }, 460);
   });

@@ -61,7 +61,7 @@ async function createRoom({ slug, name, venueType, normalPrice, vipPrice, adminP
   const { rows } = await pool.query(
     `INSERT INTO rooms (slug, name, venue_type, normal_price, vip_price, admin_pin, theme)
      VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
-     RETURNING slug, name, venue_type AS "venueType", normal_price::float AS "normalPrice", vip_price::float AS "vipPrice", admin_pin AS "adminPin", COALESCE(theme, '{}'::jsonb) AS theme, created_at AS "createdAt"`,
+     RETURNING slug, name, venue_type AS "venueType", normal_price::float AS "normalPrice", vip_price::float AS "vipPrice", COALESCE(theme, '{}'::jsonb) AS theme, created_at AS "createdAt"`,
     [slug, name, venueType, normalPrice, vipPrice, adminPin, JSON.stringify(theme || {})]
   );
   return rows[0];
@@ -198,7 +198,7 @@ async function loadRoomSnapshot(roomSlug) {
   const { rows: statRows } = await pool.query(
     `SELECT
        COALESCE(SUM(amount), 0)::float AS "totalRevenue",
-       COALESCE(SUM(CASE WHEN paid_at >= CURRENT_DATE THEN amount ELSE 0 END), 0)::float AS "todayRevenue",
+       COALESCE(SUM(CASE WHEN paid_at >= (date_trunc('day', NOW() AT TIME ZONE 'America/Mexico_City') AT TIME ZONE 'America/Mexico_City') THEN amount ELSE 0 END), 0)::float AS "todayRevenue",
        COUNT(*)::int AS "totalSongsPaid",
        COUNT(CASE WHEN priority = TRUE THEN 1 END)::int AS "vipCount"
      FROM orders
@@ -214,7 +214,7 @@ async function getRoomAdminStats(roomSlug) {
   const { rows: kpiRows } = await pool.query(
     `SELECT
        COALESCE(SUM(CASE WHEN status = 'PAID' THEN amount ELSE 0 END), 0)::float AS "totalRevenue",
-       COALESCE(SUM(CASE WHEN status = 'PAID' AND paid_at >= CURRENT_DATE THEN amount ELSE 0 END), 0)::float AS "todayRevenue",
+       COALESCE(SUM(CASE WHEN status = 'PAID' AND paid_at >= (date_trunc('day', NOW() AT TIME ZONE 'America/Mexico_City') AT TIME ZONE 'America/Mexico_City') THEN amount ELSE 0 END), 0)::float AS "todayRevenue",
        COUNT(CASE WHEN status = 'PAID' THEN 1 END)::int AS "totalSongsPaid",
        COUNT(CASE WHEN status = 'PAID' AND priority = TRUE THEN 1 END)::int AS "vipCount",
        COUNT(CASE WHEN status = 'PAID' AND priority = FALSE THEN 1 END)::int AS "normalCount",

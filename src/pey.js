@@ -358,10 +358,23 @@ class PeyService {
    */
   recoverPaidOrder({ id, orderId, type = 'qr', transactionId, amount, concept, numRef, metadata }) {
     const resolvedId = id || orderId;
-    const rawMeta = metadata?.externalMetadata && typeof metadata.externalMetadata === 'object'
-      ? metadata.externalMetadata
-      : metadata;
+    let rawMeta = metadata?.externalMetadata !== undefined ? metadata.externalMetadata : metadata;
+    if (typeof rawMeta === 'string') {
+      try {
+        rawMeta = JSON.parse(rawMeta);
+      } catch (_) {
+        rawMeta = null;
+      }
+    }
     if (!resolvedId || !rawMeta || typeof rawMeta !== 'object') return null;
+
+    const hasSongData = Boolean(
+      (typeof rawMeta.title === 'string' && rawMeta.title.trim()) ||
+      (typeof rawMeta.youtubeId === 'string' && rawMeta.youtubeId.trim()) ||
+      (typeof rawMeta.songId === 'string' && rawMeta.songId.trim())
+    );
+    if (!hasSongData) return null;
+
     const existing = this.orders.get(resolvedId);
     if (existing) {
       return this.markOrderPaid(resolvedId, transactionId || resolvedId);

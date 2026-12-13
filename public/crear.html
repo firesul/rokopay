@@ -143,10 +143,19 @@
       }
     }
 
+    let toastTimer = null;
     function showToast(msg, type = 'info') {
+      if (!toastEl || !msg) return;
+      if (toastTimer) {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+      }
       toastEl.className = 'toast show toast-' + type;
       toastEl.textContent = msg;
-      setTimeout(() => toastEl.classList.remove('show'), 3500);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove('show');
+        toastTimer = null;
+      }, 3500);
     }
 
     function esc(s) {
@@ -156,8 +165,9 @@
     async function loadRooms() {
       try {
         const res = await fetch('/api/rooms');
-        const data = await res.json();
-        const rooms = data.rooms || [];
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error('rooms_error');
+        const rooms = Array.isArray(data.rooms) ? data.rooms : [];
         if (!rooms.length) {
           roomsList.innerHTML = '<div class="list-empty">Aún no hay salas creadas.</div>';
           return;
@@ -206,24 +216,25 @@
             theme: selectedTheme
           })
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           errEl.textContent = data.error || 'No se pudo crear la sala';
           errEl.classList.add('is-visible');
           return;
         }
         const slug = data.room.slug;
+        const encodedSlug = encodeURIComponent(slug);
         const origin = location.origin;
         const linkClient = document.getElementById('linkClient');
         const linkScreen = document.getElementById('linkScreen');
         const linkAdmin = document.getElementById('linkAdmin');
 
-        linkClient.href = `/s/${slug}`;
-        linkClient.textContent = `${origin}/s/${slug}`;
-        linkScreen.href = `/s/${slug}/screen`;
-        linkScreen.textContent = `${origin}/s/${slug}/screen`;
-        linkAdmin.href = `/s/${slug}/admin`;
-        linkAdmin.textContent = `${origin}/s/${slug}/admin`;
+        linkClient.href = `/s/${encodedSlug}`;
+        linkClient.textContent = `${origin}/s/${encodedSlug}`;
+        linkScreen.href = `/s/${encodedSlug}/screen`;
+        linkScreen.textContent = `${origin}/s/${encodedSlug}/screen`;
+        linkAdmin.href = `/s/${encodedSlug}/admin`;
+        linkAdmin.textContent = `${origin}/s/${encodedSlug}/admin`;
 
         createdBox.classList.add('is-visible');
         showToast('Sala creada en Neon PostgreSQL', 'success');

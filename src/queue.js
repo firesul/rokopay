@@ -70,8 +70,16 @@ function normalizeWatermarkLogo(raw) {
     }
     return '';
   }
-  if (/^https?:\/\/\S+$/i.test(trimmed) && trimmed.length <= 512) {
-    return trimmed;
+  if (trimmed.length <= 512 && !/[\u0000-\u001F\u007F]/.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        const normalized = parsed.toString();
+        if (normalized.length <= 512) return normalized;
+      }
+    } catch (_) {
+      return '';
+    }
   }
   return '';
 }
@@ -96,10 +104,13 @@ function normalizeTheme(raw = {}) {
 const MAX_SEEN_TX_IDS = 2000;
 
 class RokoQueue {
+  #adminPin;
+
   constructor(roomConfig = {}) {
     this.slug = roomConfig.slug || 'astralx';
     this.name = roomConfig.name || 'RokoPay · AstralX';
     this.venueType = roomConfig.venueType || 'Sala Principal';
+    this.#adminPin = String(roomConfig.adminPin || '1234');
     this.pricing = {
       normal: { label: 'Normal', amount: Number(roomConfig.normalPrice) || 0.01, priority: false },
       priority: { label: 'Prioridad VIP', amount: Number(roomConfig.vipPrice) || 0.05, priority: true }
@@ -113,6 +124,10 @@ class RokoQueue {
     this.totalSongsPaid = Number(roomConfig.totalSongsPaid) || 0;
     this.seenTransactionIds = new Set();
     this.listeners = new Set();
+  }
+
+  getAdminPin() {
+    return this.#adminPin;
   }
 
   subscribe(fn) {

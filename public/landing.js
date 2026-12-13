@@ -294,7 +294,7 @@ function initHero3D() {
   if (!wrap) return;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(40, wrap.clientWidth / wrap.clientHeight, 0.1, 100);
+  const camera = new THREE.PerspectiveCamera(40, (wrap.clientWidth || 1) / (wrap.clientHeight || 1), 0.1, 100);
   camera.position.set(0, 0.72, 6.85);
   camera.lookAt(0, -0.05, 0);
 
@@ -305,7 +305,7 @@ function initHero3D() {
     return;
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+  renderer.setSize(wrap.clientWidth || 1, wrap.clientHeight || 1);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.24;
   wrap.prepend(renderer.domElement);
@@ -355,6 +355,7 @@ function initHero3D() {
   let currentModel = null;
   let currentSamplePts = [];
   let swapTimeout = null;
+  const styledModels = new Map();
   let pointerX = 0;
   let pointerY = 0;
   let smoothPtrX = 0;
@@ -382,14 +383,21 @@ function initHero3D() {
       const cached = await loadNormalizedGLB(key);
       if (currentKey !== key) return;
 
+      if (!styledModels.has(key)) {
+        const prepared = cloneStyledModel(cached, globalAccent, globalSecondary);
+        prepared.rotation.x = meta.rotX || 0.18;
+        prepared.rotation.y = meta.rotY || 0;
+        prepared.visible = false;
+        modelHolder.add(prepared);
+        styledModels.set(key, prepared);
+      }
+
       const swapNow = () => {
         if (currentKey !== key) return;
-        if (currentModel) modelHolder.remove(currentModel);
-        currentModel = cloneStyledModel(cached, globalAccent, globalSecondary);
-        currentModel.rotation.x = meta.rotX || 0.18;
-        currentModel.rotation.y = meta.rotY || 0;
+        if (currentModel) currentModel.visible = false;
+        currentModel = styledModels.get(key);
+        if (currentModel) currentModel.visible = true;
         currentSamplePts = cached.samplePts;
-        modelHolder.add(currentModel);
       };
 
       if (swapTimeout) clearTimeout(swapTimeout);
@@ -803,6 +811,15 @@ function initDotsBg() {
   const ptr = { x: -9999, y: -9999, active: false };
   let w = 0;
   let h = 0;
+  let rafId = null;
+
+  function scheduleDraw() {
+    if (rafId || document.hidden) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = null;
+      if (!document.hidden) draw();
+    });
+  }
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -813,6 +830,7 @@ function initDotsBg() {
     canvas.style.width = `${w}px`;
     canvas.style.height = `${h}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    scheduleDraw();
   }
 
   window.addEventListener('resize', resize, { passive: true });
@@ -820,8 +838,22 @@ function initDotsBg() {
     ptr.x = e.clientX;
     ptr.y = e.clientY;
     ptr.active = true;
+    if (!reduced) scheduleDraw();
   }, { passive: true });
-  window.addEventListener('pointerleave', () => { ptr.active = false; }, { passive: true });
+  window.addEventListener('pointerleave', () => {
+    ptr.active = false;
+    scheduleDraw();
+  }, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    } else {
+      scheduleDraw();
+    }
+  });
 
   resize();
 
@@ -863,7 +895,6 @@ function initDotsBg() {
         ctx.fill();
       }
     }
-    if (!reduced) requestAnimationFrame(draw);
   }
   draw();
 }
