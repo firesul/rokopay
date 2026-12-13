@@ -1535,6 +1535,14 @@ body {
   transition: transform 0.22s var(--ease-bounce), filter 0.22s var(--ease);
 }
 
+.codi-wordmark {
+  display: inline-block;
+  height: 1.08em;
+  width: auto;
+  vertical-align: -0.14em;
+  --codi-arc: var(--codi-bright, #10b981);
+}
+
 .theme-trigger-btn:hover .estilo-key {
   transform: scale(1.16) rotate(-4deg);
   filter: drop-shadow(0 0 8px var(--accent-border));

@@ -47,6 +47,7 @@
         <a id="navClient" href="/s/astralx" class="btn btn-ghost btn-compact">Vista Cliente</a>
         <a id="navScreen" href="/screen" class="btn btn-ghost btn-compact">Pantalla TV</a>
         <a href="/crear" class="btn btn-ghost btn-compact">Crear Sala</a>
+        <button id="adminLogoutBtn" type="button" class="btn btn-ghost btn-compact" style="display:none; border-color:var(--danger-border); color:var(--danger-text);">Cerrar sesión</button>
       </div>
     </div>
 
@@ -147,10 +148,15 @@
   <script>
     const roomMatch = location.pathname.match(/^\/s\/([a-z0-9-]+)/i);
     const roomSlug = roomMatch ? roomMatch[1].toLowerCase() : 'astralx';
-    let currentPin = sessionStorage.getItem('rokopay_pin_' + roomSlug) || '';
+    const TOKEN_KEY = 'rokopay_admin_token_' + roomSlug;
+    const SID_KEY = 'rokopay_admin_sid_' + roomSlug;
+    let currentToken = sessionStorage.getItem(TOKEN_KEY) || '';
+    let currentSessionId = sessionStorage.getItem(SID_KEY) || '';
+    let adminWs = null;
 
     const navClient = document.getElementById('navClient');
     const navScreen = document.getElementById('navScreen');
+    const logoutBtn = document.getElementById('adminLogoutBtn');
     navClient.href = '/s/' + encodeURIComponent(roomSlug);
     if (roomSlug !== 'astralx') {
       navScreen.href = '/s/' + encodeURIComponent(roomSlug) + '/screen';
@@ -161,6 +167,24 @@
     const pinError = document.getElementById('pinError');
     const liveFeed = document.getElementById('liveFeed');
     const toastEl = document.getElementById('appToast');
+
+    function forceLockUI(reasonText) {
+      currentToken = '';
+      currentSessionId = '';
+      sessionStorage.removeItem(TOKEN_KEY);
+      sessionStorage.removeItem(SID_KEY);
+      if (adminWs) {
+        try { adminWs.close(); } catch (_) {}
+        adminWs = null;
+      }
+      dashboard.style.display = 'none';
+      pinGate.style.display = 'block';
+      if (logoutBtn) logoutBtn.style.display = 'none';
+      if (reasonText) {
+        pinError.textContent = reasonText;
+        pinError.classList.add('is-visible');
+      }
+    }
 
     function showToast(msg, type = 'info') {
       toastEl.className = 'toast show toast-' + type;
@@ -181,16 +205,18 @@
     }
 
     async function loadDashboard() {
-      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/admin`, {
-        headers: { 'x-admin-pin': currentPin }
-      });
-      if (res.status === 401) {
-        sessionStorage.removeItem('rokopay_pin_' + roomSlug);
-        pinGate.style.display = 'block';
-        dashboard.style.display = 'none';
+      if (!currentToken) {
+        forceLockUI('');
         return false;
       }
-      const data = await res.json();
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/admin`, {
+        headers: { 'x-admin-token': currentToken }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        forceLockUI(data.error || 'Sesión expirada. Ingresa tu PIN.');
+        return false;
+      }
       if (!res.ok) {
         showToast(data.error || 'Error cargando tablero', 'error');
         return false;
@@ -198,6 +224,7 @@
 
       pinGate.style.display = 'none';
       dashboard.style.display = 'block';
+      if (logoutBtn) logoutBtn.style.display = 'inline-flex';
       document.getElementById('roomBadge').textContent = data.room.name;
       if (data.room?.theme && window.RokoTheme) {
         window.RokoTheme.apply(data.room.theme);
@@ -239,16 +266,41 @@
     document.getElementById('pinForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       pinError.classList.remove('is-visible');
-      currentPin = document.getElementById('pinInput').value.trim();
-      const ok = await loadDashboard();
-      if (ok) {
-        sessionStorage.setItem('rokopay_pin_' + roomSlug, currentPin);
-        connectAdminWS();
-      } else {
-        pinError.textContent = 'PIN incorrecto';
+      const pinVal = document.getElementById('pinInput').value.trim();
+      const loginRes = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: pinVal })
+      });
+      const loginData = await loginRes.json().catch(() => ({}));
+      if (!loginRes.ok) {
+        pinError.textContent = loginData.error || 'PIN incorrecto';
         pinError.classList.add('is-visible');
+        return;
       }
+      currentToken = loginData.token;
+      currentSessionId = loginData.sessionId;
+      sessionStorage.setItem(TOKEN_KEY, currentToken);
+      sessionStorage.setItem(SID_KEY, currentSessionId);
+      document.getElementById('pinInput').value = '';
+      if (loginData.replacedPrevious) {
+        showToast('Sesión anterior cerrada automáticamente (1 panel a la vez)', 'info');
+      }
+      const ok = await loadDashboard();
+      if (ok) connectAdminWS();
     });
+
+    if (logoutBtn) {
+      logoutBtn.addEventListener('click', async () => {
+        if (currentToken) {
+          await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/admin/logout`, {
+            method: 'POST',
+            headers: { 'x-admin-token': currentToken }
+          }).catch(() => {});
+        }
+        forceLockUI('Sesión cerrada correctamente.');
+      });
+    }
 
     document.getElementById('adminNextBtn').addEventListener('click', async () => {
       await fetch('/api/screen/next', {
@@ -264,8 +316,13 @@
     document.getElementById('adminClearBtn').addEventListener('click', async () => {
       const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/clear`, {
         method: 'POST',
-        headers: { 'x-admin-pin': currentPin }
+        headers: { 'x-admin-token': currentToken }
       });
+      if (res.status === 401) {
+        const d = await res.json().catch(() => ({}));
+        forceLockUI(d.error || 'Sesión cerrada');
+        return;
+      }
       if (res.ok) {
         showToast('Cola limpiada', 'info');
         pushLog('Cola limpiada por el dueño', 'var(--muted)');
@@ -277,13 +334,17 @@
       e.preventDefault();
       const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/pricing`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-admin-pin': currentPin },
+        headers: { 'Content-Type': 'application/json', 'x-admin-token': currentToken },
         body: JSON.stringify({
           normalPrice: Number(document.getElementById('adminNormalPrice').value),
           vipPrice: Number(document.getElementById('adminVipPrice').value)
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        forceLockUI(data.error || 'Sesión cerrada');
+        return;
+      }
       if (res.ok) {
         showToast('Precios actualizados en vivo', 'success');
         pushLog(`Precios actualizados: Normal $${data.pricing.normal.amount} / VIP $${data.pricing.priority.amount}`, 'var(--codi-bright)');
@@ -293,13 +354,22 @@
     });
 
     function connectAdminWS() {
+      if (adminWs) {
+        try { adminWs.close(); } catch (_) {}
+      }
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${proto}//${location.host}?room=${encodeURIComponent(roomSlug)}`);
-      ws.onmessage = (evt) => {
+      adminWs = new WebSocket(`${proto}//${location.host}?room=${encodeURIComponent(roomSlug)}`);
+      adminWs.onmessage = (evt) => {
         try {
           const msg = JSON.parse(evt.data);
           if (msg.type === 'state' && msg.data?.theme && window.RokoTheme) {
             window.RokoTheme.apply(msg.data.theme);
+          }
+          if (msg.type === 'event' && msg.event === 'admin_session_replaced') {
+            if (msg.data?.activeSessionId && msg.data.activeSessionId !== currentSessionId) {
+              forceLockUI('Tu sesión fue cerrada porque se inició sesión desde otro dispositivo.');
+              showToast('Sesión reemplazada en otro dispositivo', 'error');
+            }
           }
           if (msg.type === 'event' && msg.event === 'payment_confirmed') {
             const s = msg.data?.song;
@@ -312,7 +382,7 @@
       };
     }
 
-    if (currentPin) {
+    if (currentToken) {
       loadDashboard().then((ok) => { if (ok) connectAdminWS(); });
     }
   </script>

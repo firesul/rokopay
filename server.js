@@ -1,4 +1,5 @@
 require('dotenv').config();
+const crypto = require('crypto');
 const http = require('http');
 const path = require('path');
 const express = require('express');
@@ -18,6 +19,101 @@ const wss = new WebSocketServer({ server });
 const roomManager = new RoomManager();
 const peyService = new PeyService();
 const subscribedRooms = new Set();
+
+// Seguridad: protección contra fuerza bruta en PIN, sesión única de admin por sala y límite de creación de salas
+const PIN_MAX_FAILS = 5;
+const PIN_LOCK_MS = 15 * 60 * 1000; // 15 min
+const ADMIN_SESSION_TTL_MS = 4 * 60 * 60 * 1000; // 4 horas
+const ROOM_CREATE_MAX_HOUR = 3;
+const ROOM_CREATE_MAX_DAY = 8;
+
+const pinAttemptStore = new Map(); // key: `${ip}:${slug}` -> { fails, lockedUntil, lastFailAt }
+const activeAdminSessions = new Map(); // key: slug -> { token, sessionId, ip, createdAt, lastSeenAt }
+const roomCreationStore = new Map(); // key: ip -> number[] timestamps
+
+function getClientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function safeEqualString(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function checkRoomCreationLimit(ip) {
+  const now = Date.now();
+  const dayAgo = now - 24 * 60 * 60 * 1000;
+  const hourAgo = now - 60 * 60 * 1000;
+  const list = (roomCreationStore.get(ip) || []).filter((ts) => ts > dayAgo);
+  roomCreationStore.set(ip, list);
+  const lastHourCount = list.filter((ts) => ts > hourAgo).length;
+  if (lastHourCount >= ROOM_CREATE_MAX_HOUR) {
+    return `Límite de seguridad: máximo ${ROOM_CREATE_MAX_HOUR} salas por hora desde esta conexión.`;
+  }
+  if (list.length >= ROOM_CREATE_MAX_DAY) {
+    return `Límite diario alcanzado: máximo ${ROOM_CREATE_MAX_DAY} salas cada 24 horas.`;
+  }
+  return null;
+}
+
+function recordRoomCreation(ip) {
+  const now = Date.now();
+  const dayAgo = now - 24 * 60 * 60 * 1000;
+  const list = (roomCreationStore.get(ip) || []).filter((ts) => ts > dayAgo);
+  list.push(now);
+  roomCreationStore.set(ip, list);
+}
+
+function checkPinRateLimit(ip, slug) {
+  const key = `${ip}:${slug}`;
+  const rec = pinAttemptStore.get(key);
+  if (!rec) return null;
+  const now = Date.now();
+  if (rec.lockedUntil && now < rec.lockedUntil) {
+    const mins = Math.max(1, Math.ceil((rec.lockedUntil - now) / 60000));
+    return {
+      locked: true,
+      retryAfterSec: Math.ceil((rec.lockedUntil - now) / 1000),
+      message: `Demasiados intentos fallidos. Bloqueado por seguridad durante ${mins} min.`
+    };
+  }
+  if (rec.lockedUntil && now >= rec.lockedUntil) {
+    pinAttemptStore.delete(key);
+  }
+  return null;
+}
+
+async function registerPinFailure(ip, slug) {
+  const key = `${ip}:${slug}`;
+  const now = Date.now();
+  const prev = pinAttemptStore.get(key);
+  const fails = prev && now - prev.lastFailAt < PIN_LOCK_MS ? prev.fails + 1 : 1;
+  const lockedUntil = fails >= PIN_MAX_FAILS ? now + PIN_LOCK_MS : 0;
+  pinAttemptStore.set(key, { fails, lastFailAt: now, lockedUntil });
+  // Retraso anti-script
+  await new Promise((r) => setTimeout(r, 350));
+  const remaining = Math.max(0, PIN_MAX_FAILS - fails);
+  if (lockedUntil) {
+    return {
+      status: 429,
+      message: 'Demasiados intentos fallidos. Panel bloqueado 15 min por seguridad.'
+    };
+  }
+  return {
+    status: 401,
+    message: `PIN incorrecto. Te quedan ${remaining} ${remaining === 1 ? 'intento' : 'intentos'}.`
+  };
+}
+
+function clearPinFailures(ip, slug) {
+  pinAttemptStore.delete(`${ip}:${slug}`);
+}
 
 function sanitizeText(input, maxLen = 100) {
   return String(input || '')
@@ -254,6 +350,12 @@ app.get('/api/rooms', async (req, res) => {
 
 app.post('/api/rooms', async (req, res) => {
   try {
+    const clientIp = getClientIp(req);
+    const limitErr = checkRoomCreationLimit(clientIp);
+    if (limitErr) {
+      return res.status(429).json({ error: limitErr });
+    }
+
     const name = sanitizeText(req.body?.name, 48);
     const venueType = sanitizeText(req.body?.venueType || 'Cafetería / Bar', 32) || 'Cafetería / Bar';
     const rawSlug = sanitizeText(req.body?.slug || name, 40);
@@ -287,6 +389,7 @@ app.post('/api/rooms', async (req, res) => {
       const created = await db.createRoom({ slug, name, venueType, normalPrice, vipPrice, adminPin, theme });
       const q = roomManager.createInMemoryQueue(created);
       ensureRoomSubscription(q);
+      recordRoomCreation(clientIp);
       return res.status(201).json({ room: created });
     }
 
@@ -296,6 +399,7 @@ app.post('/api/rooms', async (req, res) => {
     const created = { slug, name, venueType, normalPrice, vipPrice, theme: normalizeTheme(theme) };
     const q = roomManager.createInMemoryQueue(created);
     ensureRoomSubscription(q);
+    recordRoomCreation(clientIp);
     return res.status(201).json({ room: created });
   } catch (err) {
     console.error('Error creando sala:', err.message);
@@ -303,26 +407,136 @@ app.post('/api/rooms', async (req, res) => {
   }
 });
 
-async function authorizeAdmin(req, res) {
-  const slug = normalizeSlug(req.params.slug) || 'astralx';
-  const pin = sanitizeText(req.headers['x-admin-pin'] || req.query.pin || req.body?.pin, 16);
+async function resolveRoomForAuth(slug) {
   if (db.isDbEnabled()) {
-    const room = await db.getRoom(slug);
-    if (!room) {
-      res.status(404).json({ error: 'Sala no encontrada' });
-      return null;
-    }
-    if (pin !== room.adminPin) {
-      res.status(401).json({ error: 'PIN incorrecto' });
-      return null;
-    }
-    return room;
+    return db.getRoom(slug);
   }
-  if (pin !== '1234') {
-    res.status(401).json({ error: 'PIN incorrecto' });
+  const q = roomManager.rooms.get(slug);
+  if (q) {
+    return {
+      slug: q.slug,
+      name: q.name,
+      venueType: q.venueType,
+      normalPrice: q.pricing.normal.amount,
+      vipPrice: q.pricing.priority.amount,
+      adminPin: '1234'
+    };
+  }
+  if (slug === 'astralx') {
+    return { slug: 'astralx', name: 'RokoPay · AstralX', venueType: 'Sala Principal', normalPrice: 0.01, vipPrice: 0.05, adminPin: '1234' };
+  }
+  return null;
+}
+
+// Login exclusivo de Panel Dueño (1 sola sesión activa por sala + anti-fuerza bruta)
+app.post('/api/rooms/:slug/admin/login', async (req, res) => {
+  try {
+    const slug = normalizeSlug(req.params.slug) || 'astralx';
+    const ip = getClientIp(req);
+    const lock = checkPinRateLimit(ip, slug);
+    if (lock) {
+      return res.status(429).json({ error: lock.message, retryAfterSec: lock.retryAfterSec });
+    }
+
+    const room = await resolveRoomForAuth(slug);
+    if (!room) {
+      return res.status(404).json({ error: 'Sala no encontrada' });
+    }
+
+    const pin = sanitizeText(req.body?.pin || req.headers['x-admin-pin'], 16);
+    if (!pin || !safeEqualString(pin, room.adminPin)) {
+      const fail = await registerPinFailure(ip, slug);
+      return res.status(fail.status).json({ error: fail.message });
+    }
+
+    clearPinFailures(ip, slug);
+    const token = crypto.randomBytes(24).toString('hex');
+    const sessionId = crypto.randomBytes(8).toString('hex');
+    const hadPrevious = activeAdminSessions.has(slug);
+
+    activeAdminSessions.set(slug, {
+      token,
+      sessionId,
+      ip,
+      createdAt: Date.now(),
+      lastSeenAt: Date.now()
+    });
+
+    if (hadPrevious) {
+      broadcastEventToRoom(slug, 'admin_session_replaced', { activeSessionId: sessionId });
+    }
+
+    return res.json({
+      ok: true,
+      token,
+      sessionId,
+      replacedPrevious: hadPrevious,
+      room: { slug: room.slug, name: room.name }
+    });
+  } catch (err) {
+    console.error('Error en login admin:', err.message);
+    return res.status(500).json({ error: 'No se pudo iniciar sesión' });
+  }
+});
+
+app.post('/api/rooms/:slug/admin/logout', (req, res) => {
+  const slug = normalizeSlug(req.params.slug) || 'astralx';
+  const token = sanitizeText(req.headers['x-admin-token'], 128);
+  const current = activeAdminSessions.get(slug);
+  if (current && token && safeEqualString(token, current.token)) {
+    activeAdminSessions.delete(slug);
+  }
+  return res.json({ ok: true });
+});
+
+async function authorizeAdmin(req, res, { allowPinDirect = false } = {}) {
+  const slug = normalizeSlug(req.params.slug) || 'astralx';
+  const ip = getClientIp(req);
+  const room = await resolveRoomForAuth(slug);
+  if (!room) {
+    res.status(404).json({ error: 'Sala no encontrada' });
     return null;
   }
-  return { slug, name: 'RokoPay · AstralX', normalPrice: 0.01, vipPrice: 0.05 };
+
+  // 1. Validar token de sesión única si se envía
+  const token = sanitizeText(req.headers['x-admin-token'], 128);
+  if (token) {
+    const active = activeAdminSessions.get(slug);
+    if (!active || Date.now() - active.lastSeenAt > ADMIN_SESSION_TTL_MS) {
+      activeAdminSessions.delete(slug);
+      res.status(401).json({ error: 'Sesión expirada. Vuelve a ingresar tu PIN.', code: 'SESSION_EXPIRED' });
+      return null;
+    }
+    if (!safeEqualString(token, active.token)) {
+      res.status(401).json({
+        error: 'Tu sesión se cerró porque el panel se abrió en otro dispositivo.',
+        code: 'SESSION_REPLACED'
+      });
+      return null;
+    }
+    active.lastSeenAt = Date.now();
+    return room;
+  }
+
+  // 2. Para acciones rápidas (ej. tecla E fuera del panel) permitir PIN protegido contra fuerza bruta
+  if (allowPinDirect) {
+    const lock = checkPinRateLimit(ip, slug);
+    if (lock) {
+      res.status(429).json({ error: lock.message, retryAfterSec: lock.retryAfterSec });
+      return null;
+    }
+    const pin = sanitizeText(req.headers['x-admin-pin'] || req.body?.pin, 16);
+    if (!pin || !safeEqualString(pin, room.adminPin)) {
+      const fail = await registerPinFailure(ip, slug);
+      res.status(fail.status).json({ error: fail.message });
+      return null;
+    }
+    clearPinFailures(ip, slug);
+    return room;
+  }
+
+  res.status(401).json({ error: 'Inicia sesión con tu PIN de dueño', code: 'AUTH_REQUIRED' });
+  return null;
 }
 
 app.get('/api/rooms/:slug/admin', async (req, res) => {
@@ -408,7 +622,7 @@ app.post('/api/rooms/:slug/clear', async (req, res) => {
 
 app.post('/api/rooms/:slug/theme', async (req, res) => {
   try {
-    const room = await authorizeAdmin(req, res);
+    const room = await authorizeAdmin(req, res, { allowPinDirect: true });
     if (!room) return;
     const queue = await getRoomQueueOrThrow(room.slug);
     const nextTheme = normalizeTheme({ ...queue.theme, ...(req.body?.theme || req.body || {}) });

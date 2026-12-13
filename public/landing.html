@@ -16,66 +16,73 @@
 <body>
   <canvas id="landingDotsBg" aria-hidden="true"></canvas>
 
-  <!-- Navbar -->
+  <!-- Navbar con links magnéticos GSAP -->
   <nav class="lp-nav">
     <div class="lp-nav-inner">
       <a href="/" class="lp-brand">
         <img src="/assets/rokopay-logo.png" alt="RokoPay" />
         <span>RokoPay</span>
       </a>
-      <div class="lp-nav-links">
-        <a href="#en-accion">En acción</a>
-        <a href="#como-funciona">Cómo funciona</a>
-        <a href="#beneficios">Beneficios</a>
-        <a href="#hazlo-tuyo">Hazlo tuyo</a>
+      <div class="lp-nav-links" id="lpNavLinks">
+        <a href="#en-accion" class="magnetic-nav"><span>En acción</span></a>
+        <a href="#como-funciona" class="magnetic-nav"><span>Cómo funciona</span></a>
+        <a href="#codi" class="magnetic-nav"><span>Sobre CoDi</span></a>
+        <a href="#beneficios" class="magnetic-nav"><span>Beneficios</span></a>
+        <a href="#hazlo-tuyo" class="magnetic-nav"><span>Hazlo tuyo</span></a>
       </div>
       <div class="lp-nav-cta">
-        <a href="/screen" class="lp-btn lp-btn-ghost">Pantalla TV</a>
-        <a href="/s/astralx" class="lp-btn lp-btn-ghost">Probar Sala</a>
-        <a href="/crear" class="lp-btn lp-btn-primary">Crear mi Sala</a>
+        <a href="/screen" class="lp-btn lp-btn-ghost magnetic-btn">Pantalla TV</a>
+        <a href="/s/astralx" class="lp-btn lp-btn-ghost magnetic-btn">Probar Sala</a>
+        <a href="/crear" class="lp-btn lp-btn-primary magnetic-btn">Crear mi Sala</a>
       </div>
     </div>
   </nav>
 
-  <!-- 1. HERO: MODELO 3D A LA IZQUIERDA (CAMBIO AUTOMÁTICO) + LETRAS IMPACTANTES A LA DERECHA -->
+  <!-- 1. HERO: ESCENARIO 3D GRANDE A LA IZQUIERDA (SIN STICKER) + LETRAS EDITORIALES A LA DERECHA -->
   <header class="lp-hero">
     <div class="hero-3d-stage">
-      <div id="hero3dWrap" aria-label="RokoPay se adapta a bares, cafeterías, restaurantes y gimnasios"></div>
-      <div class="hero-sticker" id="heroSticker">
-        <span>ambiente:</span>
-        <strong id="heroShapeTitle">Tornamesa Hi-Fi</strong>
-      </div>
+      <div id="hero3dWrap" aria-label="RokoPay para bares, cafeterías, restaurantes y gimnasios"></div>
     </div>
 
-    <div>
+    <div class="hero-copy-col">
       <div class="lp-kicker">
         <span class="lp-kicker-dot"></span>
-        <span>Rockola digital interactiva · CoDi sin comisiones</span>
+        <span>Rockola digital interactiva · Cobros sin comisiones</span>
       </div>
       <h1 class="lp-hero-title">
         Tus clientes eligen la música.<br />
-        <em>Tú cobras con CoDi</em> al instante.
+        <em>Tú cobras con</em>
+        <svg class="codi-wordmark codi-hero-mark" viewBox="0 0 184 86" fill="none" role="img" aria-label="CoDi">
+          <path d="M47 41.5 A19 19 0 1 0 47 64.5" stroke="#ffffff" stroke-width="11"/>
+          <circle cx="76" cy="54" r="16" stroke="#ffffff" stroke-width="10.5"/>
+          <path d="M107 32 H120 C134 32 142 40.5 142 53 C142 65.5 134 74 120 74 H107 Z" stroke="#ffffff" stroke-width="10.5"/>
+          <rect x="155" y="40" width="11.5" height="39" rx="1" fill="#ffffff"/>
+          <path d="M76 54 C80 14 134 6 160.5 29" stroke="#10b981" stroke-width="8" stroke-linecap="round"/>
+          <circle cx="76" cy="54" r="7.8" fill="#10b981"/>
+          <circle cx="160.5" cy="29" r="7.8" fill="#10b981"/>
+        </svg>
+        al instante.
       </h1>
       <p class="lp-hero-copy">
-        Convierte la tele de tu <strong>bar, cafetería, restaurante o gimnasio</strong> en una rockola moderna. Escanean el QR en pantalla, buscan cualquier canción o pegan un enlace, pagan con QR o notificación al celular y suena en segundos — directo a tu cuenta bancaria y con <strong>0% de comisión</strong>.
+        Convierte la televisión de tu <strong>bar, cafetería, restaurante o gimnasio</strong> en una rockola interactiva. Tus clientes escanean el QR en pantalla, buscan su canción favorita, pagan desde su banco con <strong>CoDi</strong> (QR o notificación al celular) y suena en segundos — directo a tu cuenta y con <strong>0% de comisión</strong>.
       </p>
 
       <div class="lp-hero-actions">
-        <a href="/crear" class="lp-btn lp-btn-primary lp-btn-lg">Crear mi sala gratis</a>
-        <a href="/s/astralx" class="lp-btn lp-btn-white lp-btn-lg">Probar sala en vivo</a>
-        <a href="/admin" class="lp-btn lp-btn-ghost lp-btn-lg">Panel del dueño</a>
+        <a href="/crear" class="lp-btn lp-btn-primary lp-btn-lg magnetic-btn">Crear mi sala gratis</a>
+        <a href="/s/astralx" class="lp-btn lp-btn-white lp-btn-lg magnetic-btn">Probar sala en vivo</a>
+        <a href="/admin" class="lp-btn lp-btn-ghost lp-btn-lg magnetic-btn">Panel del dueño</a>
       </div>
 
       <ul class="lp-hero-facts">
         <li><b>0%</b> comisión bancaria en cada canción</li>
-        <li><b>24/7</b> dinero directo a tu cuenta vía CoDi</li>
+        <li><b>24/7</b> dinero directo por SPEI a tu CLABE</li>
         <li><b id="heroLiveRooms">Multi-Sala</b> cada negocio con su propia cola</li>
       </ul>
     </div>
   </header>
 
   <!-- 2. IMÁGENES REALES DE ROKOPAY EN ACCIÓN -->
-  <section id="en-accion" class="lp-section">
+  <section id="en-accion" class="lp-section reveal-section">
     <div class="lp-kicker">ASÍ SE VE EN TU LOCAL</div>
     <h2 class="lp-heading">Una pantalla para todo el lugar. Un control en cada mesa.</h2>
     <p class="lp-lead">
@@ -112,37 +119,37 @@
     </div>
   </section>
 
-  <!-- 3. CÓMO FUNCIONA EN 4 PASOS (SCROLL ANCLADO) -->
+  <!-- 3. CÓMO FUNCIONA: 4 ESCENAS ANIMADAS CON GSAP (SOLO CORREN AL ESTAR VISIBLES) -->
   <section id="como-funciona" class="pinned-wrapper">
     <div class="pinned-track" id="pinnedTrack">
       <div class="pinned-sticky">
         <div>
-          <div class="lp-kicker">CÓMO FUNCIONA</div>
+          <div class="lp-kicker">CÓMO FUNCIONA · FLUJO REAL</div>
           <h2 class="lp-heading">De escanear el QR a sonar en todo el local.</h2>
           <p class="lp-lead">
-            Cuatro pasos simples pensados para que cualquiera pueda pedir su canción en menos de 20 segundos.
+            Recorre los 4 pasos y observa exactamente cómo vive tu cliente el pedido desde su teléfono hasta la pantalla grande.
           </p>
 
           <div class="scroll-steps-list" id="scrollStepsList">
             <button type="button" class="scroll-step-item is-active" data-step="0">
               <div class="scroll-step-num">01 / ESCANEA</div>
-              <div class="scroll-step-title">Apunta la cámara al QR de tu pantalla</div>
-              <div class="scroll-step-desc">Abre directo la rockola de tu local en el navegador, sin instalar nada.</div>
+              <div class="scroll-step-title">Apunta la cámara al QR del local</div>
+              <div class="scroll-step-desc">El teléfono escanea el código en pantalla y abre al instante la rockola de tu negocio.</div>
             </button>
             <button type="button" class="scroll-step-item" data-step="1">
-              <div class="scroll-step-num">02 / ELIGE</div>
-              <div class="scroll-step-title">Busca la canción o pega un enlace</div>
-              <div class="scroll-step-desc">Puede elegir fila normal o pagar tarifa VIP para sonar enseguida.</div>
+              <div class="scroll-step-num">02 / BUSCA Y ELIGE</div>
+              <div class="scroll-step-title">Escribe su canción favorita</div>
+              <div class="scroll-step-desc">Mientras escribe aparecen las canciones listas para pedir en fila Normal o Salto VIP.</div>
             </button>
             <button type="button" class="scroll-step-item" data-step="2">
-              <div class="scroll-step-num">03 / PAGA CODI</div>
-              <div class="scroll-step-title">Paga directo desde su app bancaria</div>
-              <div class="scroll-step-desc">Escanea el QR CoDi o recibe una notificación en su propio teléfono. Sin comisiones.</div>
+              <div class="scroll-step-num">03 / PAGA CON CODI</div>
+              <div class="scroll-step-title">Recibe el cobro directo en su banco</div>
+              <div class="scroll-step-desc">Ingresa su celular a 10 dígitos (o escanea el QR), le llega la notificación bancaria y aprueba en un toque.</div>
             </button>
             <button type="button" class="scroll-step-item" data-step="3">
-              <div class="scroll-step-num">04 / SUENA</div>
-              <div class="scroll-step-title">Entra a la cola y suena automático</div>
-              <div class="scroll-step-desc">La tele del negocio reproduce el video y tu panel suma la ganancia al momento.</div>
+              <div class="scroll-step-num">04 / SUENA EN LA TV</div>
+              <div class="scroll-step-title">Sube arriba a la pantalla del negocio</div>
+              <div class="scroll-step-desc">Apenas se confirma el pago, la canción despega hacia la pantalla principal y empieza a sonar.</div>
             </button>
           </div>
 
@@ -151,37 +158,141 @@
           </div>
         </div>
 
-        <div class="scroll-stage-visual">
+        <!-- Stage with 4 GSAP animated interactive reference scenes -->
+        <div class="scroll-stage-visual" id="howItWorksStage">
+          <!-- SCENE 0: Phone scanning QR -->
           <div class="stage-scene is-active" data-scene="0">
-            <img class="scene-img-preview" src="/assets/showcase/screen-tv-active.png" alt="Código QR en pantalla del negocio" loading="lazy" />
-            <span class="scene-badge">PASO 1 · SIN REGISTROS NI APPS</span>
-            <h3>Tu pantalla invita a pedir música</h3>
-            <p style="color:var(--muted); max-width:36ch; font-size:0.88rem;">Cada sala tiene su propio enlace y código QR exclusivo para tus clientes.</p>
+            <div class="anim-stage anim-scan">
+              <div class="scan-qr-stand">
+                <div class="scan-qr-box">
+                  <div class="scan-qr-pattern"></div>
+                  <span class="scan-bracket tl"></span>
+                  <span class="scan-bracket tr"></span>
+                  <span class="scan-bracket bl"></span>
+                  <span class="scan-bracket br"></span>
+                  <div class="scan-laser" id="animScanLaser"></div>
+                </div>
+                <div class="scan-qr-lbl">QR EN PANTALLA</div>
+              </div>
+              <div class="anim-phone scan-phone" id="animScanPhone">
+                <div class="ap-notch"></div>
+                <div class="ap-cam-view">
+                  <div class="ap-cam-frame" id="animCamFrame"></div>
+                  <div class="ap-scan-toast" id="animScanToast">✓ Sala abierta · /s/tu-local</div>
+                </div>
+              </div>
+            </div>
+            <div class="scene-caption">Sin descargar apps ni crear cuentas</div>
           </div>
 
+          <!-- SCENE 1: Typing song & results appearing live -->
           <div class="stage-scene" data-scene="1">
-            <img class="scene-img-preview" src="/assets/showcase/desktop-home.png" alt="Buscador de canciones RokoPay" loading="lazy" />
-            <span class="scene-badge">PASO 2 · NORMAL O PRIORIDAD VIP</span>
-            <h3>Encuentran su canción en segundos</h3>
-            <p style="color:var(--muted); max-width:36ch; font-size:0.88rem;">Buscador rápido, historial de pedidos recientes y opción VIP para saltar la fila.</p>
+            <div class="anim-stage">
+              <div class="anim-phone search-phone">
+                <div class="ap-notch"></div>
+                <div class="ap-mini-head"><span>RokoPay</span><span class="ap-dot-live">● EN VIVO</span></div>
+                <div class="ap-search-box">
+                  <span id="animTypedText"></span><span class="ap-cursor">|</span>
+                </div>
+                <div class="ap-results">
+                  <div class="ap-song-row" id="animSong1">
+                    <span class="ap-thumb t1"></span>
+                    <div class="ap-song-info"><strong>Dulce Soledad</strong><small>Enjambre · Oficial</small></div>
+                    <span class="ap-pedir-btn" id="animPedirBtn">Pedir</span>
+                  </div>
+                  <div class="ap-song-row" id="animSong2">
+                    <span class="ap-thumb t2"></span>
+                    <div class="ap-song-info"><strong>Visita</strong><small>Enjambre · Audio</small></div>
+                    <span class="ap-pedir-btn">Pedir</span>
+                  </div>
+                  <div class="ap-song-row" id="animSong3">
+                    <span class="ap-thumb t3"></span>
+                    <div class="ap-song-info"><strong>Somos Ajenos</strong><small>Enjambre · Oficial</small></div>
+                    <span class="ap-pedir-btn">Pedir</span>
+                  </div>
+                </div>
+                <div class="ap-tier-bar">
+                  <span>Normal <b>$5.00</b></span>
+                  <span class="is-vip">VIP <b>$15.00</b></span>
+                </div>
+              </div>
+            </div>
+            <div class="scene-caption">Resultados reales mientras el cliente escribe</div>
           </div>
 
+          <!-- SCENE 2: Real CoDi 10-digit Push + Bank Notification + Approval -->
           <div class="stage-scene" data-scene="2">
-            <img class="scene-img-preview" src="/assets/showcase/mobile-codi-modal.png" alt="Cobro CoDi QR o notificación push" loading="lazy" />
-            <span class="scene-badge">PASO 3 · 0% COMISIÓN BANCARIA</span>
-            <h3>Cobro inmediato directo a tu cuenta</h3>
-            <p style="color:var(--muted); max-width:36ch; font-size:0.88rem;">Olvídate de terminales que se quedan con el 4%. Con CoDi recibes el monto completo.</p>
+            <div class="anim-stage">
+              <div class="anim-phone pay-phone">
+                <div class="ap-notch"></div>
+                <!-- Bank Push Notification Banner -->
+                <div class="ap-bank-noti" id="animBankNoti">
+                  <div class="ap-bank-noti-top">
+                    <span class="ap-bank-dot"></span>
+                    <strong>Tu Banco · CoDi</strong>
+                    <small>ahora</small>
+                  </div>
+                  <div class="ap-bank-noti-body">Cobro por <b>$5.00 MXN</b> · RokoPay</div>
+                  <div class="ap-bank-approve" id="animBankApprove">Aprobar pago</div>
+                </div>
+
+                <div class="ap-pay-body">
+                  <div class="ap-pay-kicker">COBRO SIN COMISIÓN</div>
+                  <div class="ap-pay-logo">
+                    <svg class="codi-wordmark" style="height:26px;" viewBox="0 0 184 86" fill="none" aria-label="CoDi"><path d="M47 41.5 A19 19 0 1 0 47 64.5" stroke="#ffffff" stroke-width="11"/><circle cx="76" cy="54" r="16" stroke="#ffffff" stroke-width="10.5"/><path d="M107 32 H120 C134 32 142 40.5 142 53 C142 65.5 134 74 120 74 H107 Z" stroke="#ffffff" stroke-width="10.5"/><rect x="155" y="40" width="11.5" height="39" rx="1" fill="#ffffff"/><path d="M76 54 C80 14 134 6 160.5 29" stroke="#10b981" stroke-width="8" stroke-linecap="round"/><circle cx="76" cy="54" r="7.8" fill="#10b981"/><circle cx="160.5" cy="29" r="7.8" fill="#10b981"/></svg>
+                  </div>
+                  <div class="ap-phone-field"><span id="animTypedPhone"></span><span class="ap-cursor">|</span></div>
+                  <div class="ap-send-codi-btn" id="animSendCodiBtn">Enviar cobro CoDi</div>
+                </div>
+
+                <!-- Paid Confirmation Overlay -->
+                <div class="ap-paid-overlay" id="animPaidOverlay">
+                  <div class="ap-paid-check">✓</div>
+                  <strong>¡Pago CoDi aprobado!</strong>
+                  <small>$5.00 MXN · 0% comisión</small>
+                </div>
+              </div>
+            </div>
+            <div class="scene-caption">Notificación bancaria al instante en el mismo celular</div>
           </div>
 
+          <!-- SCENE 3: Phone below launching song upward into Big Wall TV Screen above -->
           <div class="stage-scene" data-scene="3">
-            <img class="scene-img-preview" src="/assets/showcase/screen-tv-active.png" alt="Reproducción automática en pantalla" loading="lazy" />
-            <span class="scene-badge">PASO 4 · REPRODUCCIÓN CONTINUA</span>
-            <h3>Suena sola y suma a tu corte del día</h3>
-            <p style="color:var(--muted); max-width:36ch; font-size:0.88rem;">Avanza de canción en canción automáticamente mientras tu panel lleva el control total.</p>
+            <div class="anim-stage anim-lift-stage">
+              <!-- Big TV above -->
+              <div class="anim-tv-above" id="animTvAbove">
+                <div class="atv-head">
+                  <span class="atv-brand">RokoPay TV</span>
+                  <span class="atv-rev" id="animTvRev">$145.00</span>
+                </div>
+                <div class="atv-screen">
+                  <div class="atv-eq" id="animTvEq">
+                    <span></span><span></span><span></span><span></span><span></span><span></span>
+                  </div>
+                  <div class="atv-now-badge" id="animTvBadge">▶ SONANDO AHORA</div>
+                  <div class="atv-song" id="animTvSong">Enjambre — Dulce Soledad</div>
+                  <div class="atv-sub">Pedida por Sofía · VIP</div>
+                </div>
+              </div>
+
+              <!-- Rising musical notes from phone to TV -->
+              <div class="anim-rising-notes" aria-hidden="true">
+                <span class="arn-note n1">♪</span>
+                <span class="arn-note n2">♫</span>
+                <span class="arn-note n3">♬</span>
+                <span class="arn-note n4">♪</span>
+              </div>
+
+              <!-- Client phone below -->
+              <div class="anim-phone-bottom" id="animPhoneBottom">
+                <span>✓ ¡Tu canción ya está sonando arriba!</span>
+              </div>
+            </div>
+            <div class="scene-caption">Tu pago dispara la canción en la pantalla principal al instante</div>
           </div>
 
           <div style="display:flex; justify-content:space-between; font-family:var(--mono); font-size:0.72rem; color:var(--muted); border-top:1px dotted var(--border); padding-top:12px;">
-            <span>ROKOPAY · EN VIVO</span>
+            <span>ROKOPAY · FLUJO EN VIVO</span>
             <span id="stageStepReadout">PASO 01 / 04</span>
           </div>
         </div>
@@ -189,8 +300,66 @@
     </div>
   </section>
 
-  <!-- 4. SEIS BENEFICIOS REALES PARA TU NEGOCIO -->
-  <section id="beneficios" class="lp-section">
+  <!-- 4. SECCIÓN DEDICADA SOBRE CODI (BANXICO · 0% COMISIÓN · SPEI 24/7) -->
+  <section id="codi" class="lp-section reveal-section">
+    <div class="codi-spotlight">
+      <div class="codi-spot-left">
+        <div class="lp-kicker">COBRO DIGITAL OFICIAL DE MÉXICO</div>
+        <h2 class="lp-heading codi-spot-heading">
+          Impulsado por
+          <svg class="codi-wordmark codi-section-mark" viewBox="0 0 184 86" fill="none" role="img" aria-label="CoDi">
+            <path d="M47 41.5 A19 19 0 1 0 47 64.5" stroke="#ffffff" stroke-width="11"/>
+            <circle cx="76" cy="54" r="16" stroke="#ffffff" stroke-width="10.5"/>
+            <path d="M107 32 H120 C134 32 142 40.5 142 53 C142 65.5 134 74 120 74 H107 Z" stroke="#ffffff" stroke-width="10.5"/>
+            <rect x="155" y="40" width="11.5" height="39" rx="1" fill="#ffffff"/>
+            <path d="M76 54 C80 14 134 6 160.5 29" stroke="#10b981" stroke-width="8" stroke-linecap="round"/>
+            <circle cx="76" cy="54" r="7.8" fill="#10b981"/>
+            <circle cx="160.5" cy="29" r="7.8" fill="#10b981"/>
+          </svg>
+        </h2>
+        <p class="lp-lead">
+          <strong>CoDi (Cobro Digital)</strong> es la plataforma desarrollada por el <strong>Banco de México</strong> para hacer cobros y pagos electrónicos en segundos usando la app bancaria que tus clientes ya tienen en su teléfono.
+        </p>
+        <div class="codi-compare-box">
+          <div>
+            <span class="codi-cmp-lbl">Terminal bancaria tradicional</span>
+            <strong class="codi-cmp-bad">-3.5% + IVA (4.06%)</strong>
+          </div>
+          <div class="codi-cmp-divider">vs</div>
+          <div>
+            <span class="codi-cmp-lbl">RokoPay con CoDi</span>
+            <strong class="codi-cmp-good">$0.00 de comisión</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="codi-spot-cards">
+        <div class="codi-fact-card">
+          <div class="codi-fact-num">0%</div>
+          <div class="codi-fact-title">Sin comisiones ni rentas</div>
+          <p>En cobros pequeños como $5 o $15 MXN una terminal se come tus ganancias. Con CoDi conservas el 100%.</p>
+        </div>
+        <div class="codi-fact-card">
+          <div class="codi-fact-num">24/7</div>
+          <div class="codi-fact-title">Liquidación inmediata SPEI</div>
+          <p>El dinero cae al momento en tu cuenta bancaria, incluso en madrugada, fines de semana y días festivos.</p>
+        </div>
+        <div class="codi-fact-card">
+          <div class="codi-fact-num">2 VÍAS</div>
+          <div class="codi-fact-title">QR o Notificación al celular</div>
+          <p>Si el cliente escanea desde otro teléfono usa el QR; si pide desde el suyo, recibe el cobro en su app bancaria.</p>
+        </div>
+        <div class="codi-fact-card">
+          <div class="codi-fact-num">MX</div>
+          <div class="codi-fact-title">Compatible con bancos de México</div>
+          <p>Funciona con BBVA, Santander, Banorte, Citibanamex, HSBC, Scotiabank, Banco Azteca y más bancos con CoDi.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. SEIS BENEFICIOS REALES PARA TU NEGOCIO -->
+  <section id="beneficios" class="lp-section reveal-section">
     <div class="lp-kicker">HECHO PARA NEGOCIOS REALES</div>
     <h2 class="lp-heading">Todo lo que necesitas para monetizar el ambiente.</h2>
     <p class="lp-lead">
@@ -235,11 +404,11 @@
         <div class="benefit-head">
           <span class="benefit-num">04</span>
           <span class="benefit-icon">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><circle cx="12" cy="17.5" r="1" fill="currentColor"/></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
           </span>
         </div>
-        <div class="benefit-title">Cobro QR o al mismo celular</div>
-        <div class="benefit-desc">Si el cliente pide desde su propio teléfono, puede pagar con notificación CoDi a 10 dígitos sin usar otra pantalla.</div>
+        <div class="benefit-title">Panel protegido de sesión única</div>
+        <div class="benefit-desc">Tu panel de dueño acepta una sola sesión activa a la vez y bloquea automáticamente intentos repetidos de PIN.</div>
       </div>
 
       <div class="benefit-card">
@@ -260,14 +429,14 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M7 15v-4M12 15V7M17 15v-6"/></svg>
           </span>
         </div>
-        <div class="benefit-title">Panel de dueño con PIN</div>
-        <div class="benefit-desc">Consulta cuánto llevas cobrado hoy, tus comisiones ahorradas, las canciones más pedidas y controla la cola en vivo.</div>
+        <div class="benefit-title">Corte y control en vivo</div>
+        <div class="benefit-desc">Consulta cuánto llevas cobrado hoy, tus comisiones ahorradas, las canciones más pedidas y controla la cola al momento.</div>
       </div>
     </div>
   </section>
 
-  <!-- 5. HAZLO TUYO (VISTA PREVIA EN VIVO DE LAS PANTALLAS SIN CAMBIAR TODA LA PÁGINA) -->
-  <section id="hazlo-tuyo" class="lp-section">
+  <!-- 6. HAZLO TUYO (VISTA PREVIA EN VIVO DE LAS PANTALLAS SIN CAMBIAR TODA LA PÁGINA) -->
+  <section id="hazlo-tuyo" class="lp-section reveal-section">
     <div class="lp-kicker">PERSONALIZA TU SALA</div>
     <h2 class="lp-heading">Así se adapta RokoPay a los colores de tu local.</h2>
     <p class="lp-lead">
@@ -275,11 +444,9 @@
     </p>
 
     <div class="config-shell">
-      <!-- Scoped Live Preview of RokoPay TV + Mobile -->
       <div class="preview-sandbox" id="previewSandbox">
         <div class="pv-dots-bg" aria-hidden="true"></div>
         <div class="pv-grid">
-          <!-- Mini TV Screen -->
           <div class="pv-tv">
             <div class="pv-topbar">
               <div class="pv-brand">
@@ -335,7 +502,6 @@
             </div>
           </div>
 
-          <!-- Mini Mobile App -->
           <div class="pv-phone">
             <div class="pv-phone-head">
               <span class="pv-brand-mini">RokoPay</span>
@@ -364,7 +530,6 @@
         </div>
       </div>
 
-      <!-- Controls -->
       <div class="config-panel">
         <div>
           <div class="config-label">1. Ejemplo de giro</div>
@@ -411,10 +576,10 @@
         </div>
 
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
-          <a href="/crear?venue=Bar+%2F+Antro&preset=rokopay" id="configLaunchBtn" class="lp-btn lp-btn-primary lp-btn-lg" style="flex:1;">
+          <a href="/crear?venue=Bar+%2F+Antro&preset=rokopay" id="configLaunchBtn" class="lp-btn lp-btn-primary lp-btn-lg magnetic-btn" style="flex:1;">
             <span>Crear sala con este estilo →</span>
           </a>
-          <a href="/s/astralx" class="lp-btn lp-btn-ghost lp-btn-lg">Probar demo</a>
+          <a href="/s/astralx" class="lp-btn lp-btn-ghost lp-btn-lg magnetic-btn">Probar demo</a>
         </div>
       </div>
     </div>
@@ -439,6 +604,9 @@
     </div>
   </footer>
 
+  <!-- GSAP 3.12.5 + ScrollTrigger -->
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
   <script type="importmap">
     {
       "imports": {

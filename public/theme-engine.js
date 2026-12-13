@@ -573,8 +573,10 @@
     });
 
     wrap.querySelector('#tsSaveBtn').addEventListener('click', async () => {
+      const currentSlug = detectRoomSlug();
       const pin = pinInput.value.trim();
-      if (!pin) {
+      const adminToken = sessionStorage.getItem('rokopay_admin_token_' + currentSlug) || '';
+      if (!pin && !adminToken) {
         feedbackEl.textContent = 'Ingresa el PIN de dueño para guardar el estilo de toda la sala (en AstralX es 1234).';
         feedbackEl.className = 'ts-feedback is-error';
         pinInput.focus();
@@ -587,20 +589,20 @@
       feedbackEl.textContent = '';
 
       try {
-        const currentSlug = detectRoomSlug();
+        const headers = { 'Content-Type': 'application/json' };
+        if (adminToken) headers['x-admin-token'] = adminToken;
+        if (pin) headers['x-admin-pin'] = pin;
+
         const res = await fetch(`/api/rooms/${encodeURIComponent(currentSlug)}/theme`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-admin-pin': pin
-          },
+          headers,
           body: JSON.stringify({ theme: activeTheme })
         });
         const data = await res.json();
         if (!res.ok) {
           throw new Error(data.error || 'No se pudo guardar el tema');
         }
-        sessionStorage.setItem('rokopay_pin_' + currentSlug, pin);
+        if (pin) sessionStorage.setItem('rokopay_pin_' + currentSlug, pin);
         applyTheme(data.theme, { commit: true });
         feedbackEl.textContent = '✔ Estilo guardado en Neon y sincronizado en vivo con toda la sala.';
         feedbackEl.className = 'ts-feedback is-ok';
