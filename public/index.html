@@ -88,20 +88,36 @@
           </div>
         </section>
 
-        <!-- Pedido personalizado -->
-        <details class="card custom-order-details">
+        <!-- Pedido personalizado (Liquid Actions) -->
+        <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;">
+          <defs>
+            <filter id="rokoLiquidGoo">
+              <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blur" />
+              <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -8" result="goo" />
+              <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+            </filter>
+          </defs>
+        </svg>
+
+        <details class="card custom-order-details liquid-custom-details" id="customOrderDetails">
           <summary class="custom-order-summary">
             <span class="custom-order-title">
-              <svg class="icon icon-sm icon-custom" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="12" r="7"/><circle cx="10.5" cy="12" r="2"/><path d="M19 6v5M16.5 8.5h5"/></svg>
+              <span class="liquid-plus-orb" aria-hidden="true">
+                <svg class="liquid-plus-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              </span>
               <span>Pedir otra canción</span>
             </span>
             <span class="custom-order-hint">Personalizada</span>
           </summary>
+          <div class="liquid-goo-bridge" aria-hidden="true">
+            <span class="liquid-blob b1"></span>
+            <span class="liquid-blob b2"></span>
+          </div>
           <div class="custom-order-body">
-            <input id="customTitle" class="input" type="text" placeholder="Nombre o link de la canción (YouTube, Spotify...)" maxlength="220" />
-            <input id="customArtist" class="input" type="text" placeholder="Artista (opcional)" maxlength="50" />
+            <input id="customTitle" class="input liquid-item" style="--li:0" type="text" placeholder="Nombre o link de la canción (YouTube, Spotify...)" maxlength="220" />
+            <input id="customArtist" class="input liquid-item" style="--li:1" type="text" placeholder="Artista (opcional)" maxlength="50" />
             <div id="customOrderError" class="inline-error" role="alert" aria-live="polite"></div>
-            <button id="customOrderBtn" class="btn btn-cyan" type="button">Pedir canción personalizada con CoDi</button>
+            <button id="customOrderBtn" class="btn btn-cyan liquid-item" style="--li:2" type="button">Pedir canción personalizada con CoDi</button>
           </div>
         </details>
       </div>

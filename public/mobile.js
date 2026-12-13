@@ -213,7 +213,7 @@ function renderHistory() {
     currentDisplayedSongs = [];
     songListEl.innerHTML = `
       <div class="list-empty">
-        Busca cualquier canción en YouTube arriba para pedirla con CoDi. Tus pedidos recientes aparecerán aquí.
+        Busca cualquier canción en YouTube <span class="dir-mobile">arriba</span><span class="dir-desktop">a la derecha</span> para pedirla con CoDi. Tus pedidos recientes aparecerán aquí.
       </div>`;
     return;
   }
@@ -326,6 +326,32 @@ if (customArtistEl) {
     if (e.key === 'Enter') {
       e.preventDefault();
       if (customOrderBtn && !customOrderBtn.disabled) customOrderBtn.click();
+    }
+  });
+}
+
+const customOrderDetailsEl = document.getElementById('customOrderDetails');
+if (customOrderDetailsEl) {
+  const summaryEl = customOrderDetailsEl.querySelector('summary');
+  let liquidAnimLock = false;
+  summaryEl?.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (liquidAnimLock) return;
+    if (customOrderDetailsEl.open) {
+      liquidAnimLock = true;
+      customOrderDetailsEl.classList.remove('is-opening');
+      customOrderDetailsEl.classList.add('is-closing');
+      setTimeout(() => {
+        customOrderDetailsEl.open = false;
+        customOrderDetailsEl.classList.remove('is-closing');
+        liquidAnimLock = false;
+      }, 280);
+    } else {
+      customOrderDetailsEl.open = true;
+      customOrderDetailsEl.classList.remove('is-closing', 'is-opening');
+      void customOrderDetailsEl.offsetWidth;
+      customOrderDetailsEl.classList.add('is-opening');
+      setTimeout(() => customOrderDetailsEl.classList.remove('is-opening'), 520);
     }
   });
 }

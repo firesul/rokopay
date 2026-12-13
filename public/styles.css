@@ -1923,3 +1923,161 @@ body {
 .lp-brand:hover .rp-vinyl-o svg {
   animation-duration: 1.4s;
 }
+
+
+/* ==========================================================================
+   Responsive Empty-State Direction & Liquid Actions ("Pedir otra canción")
+   ========================================================================== */
+.dir-desktop { display: none; }
+.dir-mobile { display: inline; }
+
+@media (min-width: 900px) {
+  .dir-desktop { display: inline; }
+  .dir-mobile { display: none; }
+}
+
+.liquid-custom-details {
+  position: relative;
+  overflow: visible;
+}
+
+.liquid-plus-orb {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--text);
+  color: var(--bg);
+  flex-shrink: 0;
+  transition: transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.25s var(--ease), box-shadow 0.25s var(--ease);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.liquid-plus-svg {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.liquid-custom-details summary:hover .liquid-plus-orb {
+  transform: scale(1.1);
+  background: var(--accent);
+  color: var(--accent-ink, #ffffff);
+  box-shadow: 0 0 18px var(--accent-border);
+}
+
+.liquid-custom-details[open] .liquid-plus-orb {
+  background: var(--accent);
+  color: var(--accent-ink, #ffffff);
+  transform: scale(1.06);
+}
+
+.liquid-custom-details[open] .liquid-plus-svg {
+  transform: rotate(45deg);
+}
+
+.liquid-custom-details.is-closing .liquid-plus-svg {
+  transform: rotate(0deg);
+}
+
+/* SVG Gooey Metaball Neck Bridge */
+.liquid-goo-bridge {
+  position: relative;
+  height: 0;
+  width: 64px;
+  margin-left: 2px;
+  filter: url(#rokoLiquidGoo);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.liquid-blob {
+  position: absolute;
+  left: 10px;
+  top: -12px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.liquid-custom-details.is-opening .liquid-goo-bridge,
+.liquid-custom-details.is-closing .liquid-goo-bridge {
+  opacity: 1;
+}
+
+.liquid-custom-details.is-opening .liquid-blob.b1 {
+  animation: liquidStretchDrop 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.liquid-custom-details.is-opening .liquid-blob.b2 {
+  animation: liquidStretchDrop 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.05s forwards;
+}
+
+.liquid-custom-details.is-closing .liquid-blob.b1 {
+  animation: liquidPullBack 0.28s cubic-bezier(0.55, 0, 0.85, 0.35) forwards;
+}
+
+@keyframes liquidStretchDrop {
+  0%   { transform: translateY(0) scale(1, 1); opacity: 0.95; }
+  45%  { transform: translateY(14px) scale(0.72, 1.55); opacity: 0.95; }
+  85%  { transform: translateY(28px) scale(1.15, 0.65); opacity: 0.55; }
+  100% { transform: translateY(34px) scale(0.4, 0.4); opacity: 0; }
+}
+
+@keyframes liquidPullBack {
+  0%   { transform: translateY(28px) scale(0.8, 1.35); opacity: 0.85; }
+  60%  { transform: translateY(10px) scale(0.75, 1.45); opacity: 0.95; }
+  100% { transform: translateY(-2px) scale(0.5, 0.5); opacity: 0; }
+}
+
+/* Staggered Liquid Droplet Ejection & Re-absorption for Form Items */
+.liquid-custom-details[open] .liquid-item {
+  animation: liquidItemEject 0.48s cubic-bezier(0.34, 1.42, 0.64, 1) calc(var(--li, 0) * 65ms) both;
+}
+
+.liquid-custom-details.is-closing .liquid-item {
+  animation: liquidItemAbsorb 0.26s cubic-bezier(0.55, 0, 0.85, 0.35) calc((2 - var(--li, 0)) * 35ms) forwards;
+}
+
+@keyframes liquidItemEject {
+  0% {
+    opacity: 0;
+    transform: translateY(-18px) scaleX(0.72) scaleY(0.58);
+    filter: blur(7px);
+    border-color: var(--accent);
+  }
+  55% {
+    opacity: 0.95;
+    transform: translateY(2px) scaleX(1.02) scaleY(1.03);
+    filter: blur(1px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleX(1) scaleY(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes liquidItemAbsorb {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scaleX(1) scaleY(1);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-20px) scaleX(0.68) scaleY(0.5);
+    filter: blur(7px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liquid-custom-details[open] .liquid-item,
+  .liquid-custom-details.is-closing .liquid-item,
+  .liquid-blob {
+    animation: none !important;
+  }
+}
