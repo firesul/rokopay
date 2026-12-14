@@ -374,6 +374,10 @@ app.get('/crear', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'crear.html'));
 });
 
+app.get('/salas', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'crear.html'));
+});
+
 app.get('/admin', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
 });

@@ -27,6 +27,13 @@
     .room-card-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: var(--surface-well); border: 1px solid var(--border); border-radius: 10px; }
     .room-card-item + .room-card-item { margin-top: 8px; }
     .room-card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    body.salas-only-mode .saas-wrap { max-width: 780px; }
+    body.salas-only-mode .saas-grid { grid-template-columns: 1fr; }
+    body.salas-only-mode #createRoomCard,
+    body.salas-only-mode #navTvDemo { display: none; }
+    @media (max-width: 1024px) {
+      #navTvDemo { display: none; }
+    }
   </style>
 </head>
 <body>
@@ -40,19 +47,19 @@
       </a>
       <div class="header-actions">
         <a href="/s/astralx" class="btn btn-ghost btn-compact">Sala Demo</a>
-        <a href="/screen" class="btn btn-ghost btn-compact">TV Demo</a>
+        <a id="navTvDemo" href="/screen" class="btn btn-ghost btn-compact">TV Demo</a>
         <a href="/admin" class="btn btn-ghost btn-compact">Panel Dueño</a>
       </div>
     </div>
 
     <div class="saas-hero">
-      <span class="badge badge-live">Multi-Negocio · Neon PostgreSQL</span>
-      <h1>Crea tu propia rockola CoDi en 5 segundos</h1>
-      <p>Cada cafetería, bar, gimnasio o fiesta obtiene su propia sala privada con cobros CoDi a 0% de comisión, pantalla 16:9 para TV y tablero de ingresos en vivo.</p>
+      <span id="saasHeroBadge" class="badge badge-live">Multi-Negocio · Neon PostgreSQL</span>
+      <h1 id="saasHeroTitle">Crea tu propia rockola CoDi en 5 segundos</h1>
+      <p id="saasHeroSub">Cada cafetería, bar, gimnasio o fiesta obtiene su propia sala privada con cobros CoDi a 0% de comisión, pantalla 16:9 para TV y tablero de ingresos en vivo.</p>
     </div>
 
     <div class="saas-grid">
-      <div class="card">
+      <div id="createRoomCard" class="card">
         <div class="deck-kicker" style="margin-bottom:10px;">NUEVO NEGOCIO O EVENTO</div>
         <form id="createRoomForm" style="display:flex; flex-direction:column; gap:12px;">
           <div>
@@ -105,8 +112,8 @@
         </div>
       </div>
 
-      <div class="card">
-        <div class="deck-kicker" style="margin-bottom:10px;">SALAS ACTIVAS EN NEON</div>
+      <div id="roomsListCard" class="card">
+        <div id="roomsListKicker" class="deck-kicker" style="margin-bottom:10px;">SALAS ACTIVAS EN NEON</div>
         <div id="roomsList">
           <div class="list-empty">Cargando salas...</div>
         </div>
@@ -125,6 +132,19 @@
     const toastEl = document.getElementById('appToast');
 
     const params = new URLSearchParams(location.search);
+    const isSalasOnly = location.pathname === '/salas' || params.get('vista') === 'salas';
+    if (isSalasOnly) {
+      document.body.classList.add('salas-only-mode');
+      document.title = 'RokoPay — Salas activas';
+      const badgeEl = document.getElementById('saasHeroBadge');
+      const titleEl = document.getElementById('saasHeroTitle');
+      const subEl = document.getElementById('saasHeroSub');
+      const kickerEl = document.getElementById('roomsListKicker');
+      if (badgeEl) badgeEl.textContent = 'Salas en Vivo · RokoPay';
+      if (titleEl) titleEl.textContent = 'Elige una sala y pide tu canción';
+      if (subEl) subEl.textContent = 'Toca cualquier local activo para entrar a su rockola, buscar tu canción favorita y pagar al instante con CoDi.';
+      if (kickerEl) kickerEl.textContent = 'SALAS DISPONIBLES';
+    }
     const paramVenue = params.get('venue');
     const paramPreset = params.get('preset');
     let selectedTheme = undefined;
@@ -186,8 +206,8 @@
                 </div>
               </div>
               <div class="room-card-actions">
-                <a class="btn btn-ghost btn-compact" href="${clientHref}">Pedir</a>
-                <a class="btn btn-ghost btn-compact" href="${screenHref}">TV</a>
+                <a class="btn ${isSalasOnly ? 'btn-primary' : 'btn-ghost'} btn-compact" href="${clientHref}">${isSalasOnly ? 'Pedir canción' : 'Pedir'}</a>
+                ${isSalasOnly ? '' : `<a class="btn btn-ghost btn-compact" href="${screenHref}">TV</a>`}
                 <a class="btn btn-ghost btn-compact" href="${adminHref}">Admin</a>
               </div>
             </div>`;

@@ -1922,10 +1922,25 @@ html, body {
   max-width: 100%;
 }
 
-@media (max-width: 768px) {
+.lp-mobile-tablet-only {
+  display: none !important;
+}
+
+@media (max-width: 1024px) {
   .lp-desktop-only {
     display: none !important;
   }
+
+  .lp-mobile-tablet-only {
+    display: inline-flex !important;
+  }
+
+  .lp-footer-links .lp-mobile-tablet-only {
+    display: inline !important;
+  }
+}
+
+@media (max-width: 768px) {
 
   .lp-nav-inner {
     padding: 11px 16px;
