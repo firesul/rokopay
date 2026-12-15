@@ -5,11 +5,11 @@
     <strong>Rockola digital SaaS multi-sala en tiempo real con cobros CoDi (0% comisión) y facturas que se concilian solas</strong>
   </p>
   <p>
-    <a href="https://rokopay.onrender.com/"><strong>Landing 3D (/)</strong></a> ·
-    <a href="https://rokopay.onrender.com/s/astralx"><strong>Sala en Vivo (/s/astralx)</strong></a> ·
-    <a href="https://rokopay.onrender.com/screen"><strong>Pantalla TV (/screen)</strong></a> ·
-    <a href="https://rokopay.onrender.com/crear"><strong>Crear Sala (/crear)</strong></a> ·
-    <a href="https://rokopay.onrender.com/admin"><strong>Panel Dueño (/admin)</strong></a>
+    <a href="https://rokopay.firesul.tech/"><strong>Landing 3D (/)</strong></a> ·
+    <a href="https://rokopay.firesul.tech/s/astralx"><strong>Sala en Vivo (/s/astralx)</strong></a> ·
+    <a href="https://rokopay.firesul.tech/screen"><strong>Pantalla TV (/screen)</strong></a> ·
+    <a href="https://rokopay.firesul.tech/crear"><strong>Crear Sala (/crear)</strong></a> ·
+    <a href="https://rokopay.firesul.tech/admin"><strong>Panel Dueño (/admin)</strong></a>
   </p>
   <p>
     <img src="https://img.shields.io/badge/Node.js-20%2B-10B981?style=flat-square&logo=node.js&logoColor=white" alt="Node.js" />
@@ -225,4 +225,4 @@ Desplegado en **Render** con base de datos **Neon PostgreSQL**:
 - Build Command: `npm install`
 - Start Command: `npm start`
 - Variables en Render → Environment: `DATABASE_URL`, `PEY_API_KEY`, `PEY_WEBHOOK_SECRET`, `DEMO_MODE=false`.
-- Webhook en Pey Dashboard: `https://rokopay.onrender.com/api/webhooks/pey` (eventos `codi.qr.payment_received` y `codi.pn.payment_received`).
+- Webhook en Pey Dashboard: `https://rokopay.firesul.tech/api/webhooks/pey` (eventos `codi.qr.payment_received` y `codi.pn.payment_received`).
