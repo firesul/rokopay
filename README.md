@@ -64,7 +64,7 @@ Cada negocio crea su propia sala independiente (`/s/<slug>`) en segundos: sus cl
 
 ## Funcionalidades Principales
 
-- **Multi-Salas SaaS (`/crear` → `/s/:slug`, `/s/:slug/screen`, `/s/:slug/admin`):** Cada establecimiento tiene su propia cola de reproducción, reproductor TV, precios Normal/VIP, historial en Neon y paleta visual totalmente aislados.
+- **Multi-Salas SaaS (`/crear`, `/salas` → `/s/:slug`, `/s/:slug/screen`, `/s/:slug/admin`):** Cada establecimiento tiene su propia cola de reproducción, reproductor TV, precios Normal/VIP, historial en Neon y paleta visual totalmente aislados (con vista `/salas` optimizada para móvil y tablet).
 - **Pago Dual CoDi sin Comisiones (API Pey):**
   - **QR CoDi (`POST /codi/qr`)** para escanear desde cualquier app bancaria en México.
   - **Notificación Push a 10 dígitos (`POST /codi/pn`)** para pagar directamente desde el mismo teléfono donde se pide la canción.
@@ -73,6 +73,8 @@ Cada negocio crea su propia sala independiente (`/s/<slug>`) en segundos: sus cl
   - Desde `/admin`, el dueño puede capturar RFC / Razón Social, abrir el **comprobante imprimible / PDF** y descargar el **corte conciliado en `.csv`**.
 - **Estudio Visual en Vivo (Tecla `E`) + Marca de Agua en TV:** Al presionar **`E`** (o el botón `Estilo`) en cualquier sala, el dueño cambia entre **8 paletas** o colores propios, fondos interactivos (*dots* reactivos, **notas musicales**, **vinilos giratorios al clic**, matriz con pulso) y configura la **marca de agua en Pantalla TV** (nombre del local/dueño por defecto, **logo propio sin fondo** o desactivada). Al guardar con su PIN, se persiste en Neon y se sincroniza al instante por WebSocket en la TV y todos los celulares.
 - **Seguridad Reforzada:**
+  - **Doble PIN por sala (Usuarios + Administrador):** Al crear la sala, el dueño define un **PIN de Administrador** y un **PIN opcional de Usuarios** para entrar a pedir canciones sin dar acceso a controles ni al panel.
+  - **Bloqueo de reproducción en Pantalla TV:** El reproductor de `/screen` impide que clientes pausen o adelanten canciones; solo el dueño desbloquea pausa, adelanto o salto manual (`Siguiente`) con su PIN de Administrador.
   - **Sesión única de administrador por sala:** Al abrir `/admin` en un nuevo dispositivo, la sesión anterior se revoca al instante por WebSocket.
   - **Protección anti-fuerza bruta en PIN:** Comparación en tiempo constante (`timingSafeEqual`), retraso anti-script y bloqueo automático de 15 min (`HTTP 429`) tras 5 intentos fallidos.
   - **Validación binaria de archivos (*magic bytes*):** Al subir un logo personalizado para la marca de agua, tanto el navegador como el servidor verifican la firma binaria real de imágenes (PNG, JPEG, WebP) para bloquear archivos renombrados o maliciosos.
