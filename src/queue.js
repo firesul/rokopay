@@ -105,12 +105,14 @@ const MAX_SEEN_TX_IDS = 2000;
 
 class RokoQueue {
   #adminPin;
+  #userPin;
 
   constructor(roomConfig = {}) {
     this.slug = roomConfig.slug || 'astralx';
     this.name = roomConfig.name || 'RokoPay · AstralX';
     this.venueType = roomConfig.venueType || 'Sala Principal';
     this.#adminPin = String(roomConfig.adminPin || '1234');
+    this.#userPin = String(roomConfig.userPin || '');
     this.pricing = {
       normal: { label: 'Normal', amount: Number(roomConfig.normalPrice) || 0.01, priority: false },
       priority: { label: 'Prioridad VIP', amount: Number(roomConfig.vipPrice) || 0.05, priority: true }
@@ -128,6 +130,14 @@ class RokoQueue {
 
   getAdminPin() {
     return this.#adminPin;
+  }
+
+  getUserPin() {
+    return this.#userPin;
+  }
+
+  hasUserPin() {
+    return Boolean(this.#userPin);
   }
 
   subscribe(fn) {
@@ -159,6 +169,8 @@ class RokoQueue {
     if (snapshot.room) {
       this.name = snapshot.room.name;
       this.venueType = snapshot.room.venueType || this.venueType;
+      if (snapshot.room.adminPin) this.#adminPin = String(snapshot.room.adminPin);
+      this.#userPin = String(snapshot.room.userPin || '');
       this.pricing.normal.amount = Number(snapshot.room.normalPrice) || 0.01;
       this.pricing.priority.amount = Number(snapshot.room.vipPrice) || 0.05;
       if (snapshot.room.theme && Object.keys(snapshot.room.theme).length > 0) {
@@ -297,7 +309,8 @@ class RokoQueue {
       room: {
         slug: this.slug,
         name: this.name,
-        venueType: this.venueType
+        venueType: this.venueType,
+        hasUserPin: Boolean(this.#userPin)
       },
       nowPlaying: this.nowPlaying,
       queue: this.queue,

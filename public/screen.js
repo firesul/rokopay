@@ -13,6 +13,8 @@ let wsFatalError = false;
 let hasActiveSession = false;
 let currentRoomName = '';
 let currentThemeState = null;
+let isAdminUnlocked = false;
+let pendingAdminAction = null;
 
 const WS_BACKOFF_MS = [1500, 3000, 5000];
 const TOAST_TYPE_CLASSES = ['toast-info', 'toast-success', 'toast-error'];
@@ -37,6 +39,14 @@ const statCount = document.getElementById('statCount');
 const screenModeBadge = document.getElementById('screenModeBadge');
 const toastEl = document.getElementById('toast');
 const nextSongBtn = document.getElementById('nextSongBtn');
+const screenAdminToggleBtn = document.getElementById('screenAdminToggleBtn');
+const playerShield = document.getElementById('playerShield');
+const screenPinModal = document.getElementById('screenPinModal');
+const screenPinForm = document.getElementById('screenPinForm');
+const screenPinInput = document.getElementById('screenPinInput');
+const screenPinError = document.getElementById('screenPinError');
+const screenPinCancelBtn = document.getElementById('screenPinCancelBtn');
+const screenPinSubmitBtn = document.getElementById('screenPinSubmitBtn');
 const connectionBannerEl = document.getElementById('connectionBanner');
 const playerOverlay = document.getElementById('playerOverlay');
 const unmutePlayBtn = document.getElementById('unmutePlayBtn');
@@ -126,20 +136,144 @@ function setNextBtnLoading(isLoading) {
   }
 }
 
-async function advanceToNextSong() {
+function updatePlayerLockUI() {
+  const isPlayingVideo = Boolean(ytPlayerContainer && ytPlayerContainer.style.display !== 'none');
+  if (playerShield) {
+    playerShield.style.display = isPlayingVideo && !isAdminUnlocked ? 'block' : 'none';
+  }
+  if (screenAdminToggleBtn) {
+    screenAdminToggleBtn.innerHTML = isAdminUnlocked ? '<span>🔓 Bloquear</span>' : '<span>🔒 Admin</span>';
+    screenAdminToggleBtn.classList.toggle('is-active', isAdminUnlocked);
+  }
+}
+
+function openScreenPinModal(onUnlocked) {
+  pendingAdminAction = typeof onUnlocked === 'function' ? onUnlocked : null;
+  if (!screenPinModal) return;
+  if (screenPinError) {
+    screenPinError.textContent = '';
+    screenPinError.classList.remove('is-visible');
+  }
+  if (screenPinInput) {
+    screenPinInput.value = sessionStorage.getItem('rokopay_pin_' + roomSlug) || '';
+  }
+  screenPinModal.classList.add('open');
+  setTimeout(() => screenPinInput && screenPinInput.focus(), 60);
+}
+
+function closeScreenPinModal() {
+  if (screenPinModal) screenPinModal.classList.remove('open');
+  pendingAdminAction = null;
+}
+
+if (playerShield) {
+  playerShield.addEventListener('click', () => {
+    showToast('Solo el administrador puede pausar o adelantar el video', 'info');
+  });
+}
+
+if (screenAdminToggleBtn) {
+  screenAdminToggleBtn.addEventListener('click', () => {
+    if (isAdminUnlocked) {
+      isAdminUnlocked = false;
+      updatePlayerLockUI();
+      showToast('Controles bloqueados para usuarios', 'info');
+    } else {
+      openScreenPinModal();
+    }
+  });
+}
+
+if (screenPinCancelBtn) {
+  screenPinCancelBtn.addEventListener('click', closeScreenPinModal);
+}
+if (screenPinModal) {
+  screenPinModal.addEventListener('click', (e) => {
+    if (e.target === screenPinModal) closeScreenPinModal();
+  });
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && screenPinModal && screenPinModal.classList.contains('open')) {
+    closeScreenPinModal();
+  }
+});
+
+if (screenPinForm) {
+  screenPinForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pin = (screenPinInput?.value || '').trim();
+    if (!pin) return;
+    if (screenPinError) {
+      screenPinError.textContent = '';
+      screenPinError.classList.remove('is-visible');
+    }
+    if (screenPinSubmitBtn) screenPinSubmitBtn.disabled = true;
+    try {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/verify-pin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin, requireRole: 'admin' })
+      });
+      const data = await parseJsonSafe(res);
+      if (!res.ok || data.role !== 'admin') {
+        if (screenPinError) {
+          screenPinError.textContent = data.error || 'PIN de administrador incorrecto';
+          screenPinError.classList.add('is-visible');
+        }
+        return;
+      }
+      sessionStorage.setItem('rokopay_pin_' + roomSlug, pin);
+      isAdminUnlocked = true;
+      updatePlayerLockUI();
+      const cb = pendingAdminAction;
+      closeScreenPinModal();
+      showToast('Controles de administrador desbloqueados', 'success');
+      if (cb) cb();
+    } catch (_) {
+      if (screenPinError) {
+        screenPinError.textContent = 'Error de conexión al verificar PIN';
+        screenPinError.classList.add('is-visible');
+      }
+    } finally {
+      if (screenPinSubmitBtn) screenPinSubmitBtn.disabled = false;
+    }
+  });
+}
+
+async function advanceToNextSong({ manual = false } = {}) {
+  if (manual && !isAdminUnlocked) {
+    openScreenPinModal(() => advanceToNextSong({ manual: true }));
+    return;
+  }
   if (advancingNext) return;
   advancingNext = true;
   clearPlaybackTimers();
   hidePlayerOverlay();
   setNextBtnLoading(true);
   try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (manual) {
+      const savedToken = sessionStorage.getItem('rokopay_admin_token_' + roomSlug) || '';
+      const savedPin = sessionStorage.getItem('rokopay_pin_' + roomSlug) || '';
+      if (savedToken) headers['x-admin-token'] = savedToken;
+      if (savedPin) headers['x-admin-pin'] = savedPin;
+    }
     const res = await fetch('/api/screen/next', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ room: roomSlug })
+      headers,
+      body: JSON.stringify({
+        room: roomSlug,
+        manual: Boolean(manual),
+        expectedQueueId: manual ? undefined : activeQueueId
+      })
     });
     if (!res.ok) {
       const data = await parseJsonSafe(res);
+      if (res.status === 401 && manual) {
+        isAdminUnlocked = false;
+        updatePlayerLockUI();
+        openScreenPinModal(() => advanceToNextSong({ manual: true }));
+      }
       showToast(data.error || 'No se pudo avanzar a la siguiente canción', 'error');
     }
   } catch (_) {
@@ -317,7 +451,7 @@ async function loadRoomQr() {
 }
 
 if (nextSongBtn) {
-  nextSongBtn.addEventListener('click', advanceToNextSong);
+  nextSongBtn.addEventListener('click', () => advanceToNextSong({ manual: true }));
 }
 
 function playYouTube(youtubeId) {
@@ -331,6 +465,7 @@ function playYouTube(youtubeId) {
 
   idleStage.style.display = 'none';
   ytPlayerContainer.style.display = 'block';
+  updatePlayerLockUI();
 
   if (ytPlayer && typeof ytPlayer.loadVideoById === 'function') {
     ytPlayer.loadVideoById(youtubeId);

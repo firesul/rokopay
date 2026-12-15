@@ -35,7 +35,7 @@ function isDbEnabled() {
 async function getRoom(slug) {
   if (!pool) return null;
   const { rows } = await pool.query(
-    'SELECT slug, name, venue_type AS "venueType", normal_price::float AS "normalPrice", vip_price::float AS "vipPrice", admin_pin AS "adminPin", COALESCE(theme, \'{}\'::jsonb) AS theme, created_at AS "createdAt" FROM rooms WHERE slug = $1',
+    'SELECT slug, name, venue_type AS "venueType", normal_price::float AS "normalPrice", vip_price::float AS "vipPrice", admin_pin AS "adminPin", COALESCE(user_pin, \'\') AS "userPin", COALESCE(theme, \'{}\'::jsonb) AS theme, created_at AS "createdAt" FROM rooms WHERE slug = $1',
     [slug]
   );
   return rows[0] || null;
@@ -56,13 +56,13 @@ async function listRooms() {
   return rows;
 }
 
-async function createRoom({ slug, name, venueType, normalPrice, vipPrice, adminPin, theme = {} }) {
+async function createRoom({ slug, name, venueType, normalPrice, vipPrice, adminPin, userPin = '', theme = {} }) {
   if (!pool) return null;
   const { rows } = await pool.query(
-    `INSERT INTO rooms (slug, name, venue_type, normal_price, vip_price, admin_pin, theme)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
-     RETURNING slug, name, venue_type AS "venueType", normal_price::float AS "normalPrice", vip_price::float AS "vipPrice", COALESCE(theme, '{}'::jsonb) AS theme, created_at AS "createdAt"`,
-    [slug, name, venueType, normalPrice, vipPrice, adminPin, JSON.stringify(theme || {})]
+    `INSERT INTO rooms (slug, name, venue_type, normal_price, vip_price, admin_pin, user_pin, theme)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+     RETURNING slug, name, venue_type AS "venueType", normal_price::float AS "normalPrice", vip_price::float AS "vipPrice", (COALESCE(user_pin, '') <> '') AS "hasUserPin", COALESCE(theme, '{}'::jsonb) AS theme, created_at AS "createdAt"`,
+    [slug, name, venueType, normalPrice, vipPrice, adminPin, userPin, JSON.stringify(theme || {})]
   );
   return rows[0];
 }

@@ -467,6 +467,7 @@ app.post('/api/rooms', async (req, res) => {
     const normalPrice = Number.isFinite(rawNormalPrice) ? Math.round(rawNormalPrice * 100) / 100 : NaN;
     const vipPrice = Number.isFinite(rawVipPrice) ? Math.round(rawVipPrice * 100) / 100 : NaN;
     const adminPin = sanitizeText(req.body?.adminPin || '1234', 12);
+    const userPin = sanitizeText(req.body?.userPin ?? '', 12);
     const theme = req.body?.theme ? normalizeTheme(req.body.theme) : undefined;
 
     if (!name || name.length < 2) {
@@ -482,7 +483,13 @@ app.post('/api/rooms', async (req, res) => {
       return res.status(400).json({ error: 'El precio VIP debe ser mayor o igual al normal' });
     }
     if (!/^\d{4,8}$/.test(adminPin)) {
-      return res.status(400).json({ error: 'El PIN de dueño debe tener de 4 a 8 dígitos' });
+      return res.status(400).json({ error: 'El PIN de administrador debe tener de 4 a 8 dígitos' });
+    }
+    if (userPin && !/^\d{4,8}$/.test(userPin)) {
+      return res.status(400).json({ error: 'El PIN de usuarios debe tener de 4 a 8 dígitos (o dejarse vacío)' });
+    }
+    if (userPin && userPin === adminPin) {
+      return res.status(400).json({ error: 'El PIN de usuarios y el PIN de administrador deben ser diferentes' });
     }
 
     if (db.isDbEnabled()) {
@@ -490,9 +497,9 @@ app.post('/api/rooms', async (req, res) => {
       if (existing) {
         return res.status(409).json({ error: `Ya existe una sala con el enlace /s/${slug}` });
       }
-      const created = await db.createRoom({ slug, name, venueType, normalPrice, vipPrice, adminPin, theme });
-      const { adminPin: _omitPin, ...publicRoom } = created;
-      const q = roomManager.createInMemoryQueue({ ...publicRoom, adminPin });
+      const created = await db.createRoom({ slug, name, venueType, normalPrice, vipPrice, adminPin, userPin, theme });
+      const { adminPin: _omitPin, userPin: _omitUserPin, ...publicRoom } = created;
+      const q = roomManager.createInMemoryQueue({ ...publicRoom, adminPin, userPin });
       ensureRoomSubscription(q);
       recordRoomCreation(clientIp);
       return res.status(201).json({ room: publicRoom });
@@ -501,8 +508,8 @@ app.post('/api/rooms', async (req, res) => {
     if (roomManager.rooms.has(slug)) {
       return res.status(409).json({ error: `Ya existe una sala con el enlace /s/${slug}` });
     }
-    const publicRoom = { slug, name, venueType, normalPrice, vipPrice, theme: normalizeTheme(theme) };
-    const q = roomManager.createInMemoryQueue({ ...publicRoom, adminPin });
+    const publicRoom = { slug, name, venueType, normalPrice, vipPrice, hasUserPin: Boolean(userPin), theme: normalizeTheme(theme) };
+    const q = roomManager.createInMemoryQueue({ ...publicRoom, adminPin, userPin });
     ensureRoomSubscription(q);
     recordRoomCreation(clientIp);
     return res.status(201).json({ room: publicRoom });
@@ -527,11 +534,12 @@ async function resolveRoomForAuth(slug) {
       venueType: q.venueType,
       normalPrice: q.pricing.normal.amount,
       vipPrice: q.pricing.priority.amount,
-      adminPin: q.getAdminPin()
+      adminPin: q.getAdminPin(),
+      userPin: q.getUserPin()
     };
   }
   if (slug === 'astralx') {
-    return { slug: 'astralx', name: 'RokoPay · AstralX', venueType: 'Sala Principal', normalPrice: 0.01, vipPrice: 0.05, adminPin: '1234' };
+    return { slug: 'astralx', name: 'RokoPay · AstralX', venueType: 'Sala Principal', normalPrice: 0.01, vipPrice: 0.05, adminPin: '1234', userPin: '' };
   }
   return null;
 }
@@ -955,6 +963,17 @@ app.post('/api/codi/qr', async (req, res) => {
       return res.status(400).json({ error: 'Nivel de prioridad inválido' });
     }
 
+    if (queue.hasUserPin()) {
+      const providedPin = String(req.headers['x-room-pin'] || req.headers['x-admin-pin'] || req.body?.roomPin || '').trim();
+      const adminToken = String(req.headers['x-admin-token'] || '').trim();
+      const activeSession = activeAdminSessions.get(queue.slug);
+      const validToken = Boolean(adminToken && activeSession && activeSession.expiresAt > Date.now() && safeEqual(adminToken, activeSession.token));
+      const validPin = Boolean(providedPin && (safeEqual(providedPin, queue.getUserPin()) || safeEqual(providedPin, queue.getAdminPin())));
+      if (!validToken && !validPin) {
+        return res.status(401).json({ error: 'Ingresa el PIN de la sala para pedir canciones', code: 'ROOM_PIN_REQUIRED' });
+      }
+    }
+
     const track = await resolveSongTrack(queue, {
       songId,
       customTitle,
@@ -1033,6 +1052,17 @@ app.post('/api/codi/pn', async (req, res) => {
 
     if (!Object.prototype.hasOwnProperty.call(queue.pricing, tier)) {
       return res.status(400).json({ error: 'Nivel de prioridad inválido' });
+    }
+
+    if (queue.hasUserPin()) {
+      const providedPin = String(req.headers['x-room-pin'] || req.headers['x-admin-pin'] || req.body?.roomPin || '').trim();
+      const adminToken = String(req.headers['x-admin-token'] || '').trim();
+      const activeSession = activeAdminSessions.get(queue.slug);
+      const validToken = Boolean(adminToken && activeSession && activeSession.expiresAt > Date.now() && safeEqual(adminToken, activeSession.token));
+      const validPin = Boolean(providedPin && (safeEqual(providedPin, queue.getUserPin()) || safeEqual(providedPin, queue.getAdminPin())));
+      if (!validToken && !validPin) {
+        return res.status(401).json({ error: 'Ingresa el PIN de la sala para pedir canciones', code: 'ROOM_PIN_REQUIRED' });
+      }
     }
 
     const cleanPhone = String(phoneNumber || '').replace(/\D/g, '');
@@ -1144,12 +1174,64 @@ app.post('/api/codi/demo-pay/:id', async (req, res) => {
   }
 });
 
-// Controles de pantalla del local (siguiente canción)
+// Verificar PIN de sala (distingue rol 'admin' vs 'user' con protección anti-fuerza bruta)
+app.post('/api/rooms/:slug/verify-pin', async (req, res) => {
+  try {
+    const slug = normalizeSlug(req.params.slug);
+    const room = await resolveRoomForAuth(slug);
+    if (!room) return res.status(404).json({ error: 'Sala no encontrada' });
+
+    const clientIp = getClientIp(req);
+    const lockErr = checkPinRateLimit(clientIp, slug);
+    if (lockErr) {
+      return res.status(429).json({ error: lockErr });
+    }
+
+    const pin = String(req.body?.pin || '').trim();
+    const expectedRole = String(req.body?.requireRole || '').trim();
+    const expectedAdmin = String(room.adminPin || '1234');
+    const expectedUser = String(room.userPin || '');
+
+    if (pin && safeEqual(pin, expectedAdmin)) {
+      clearPinFailures(clientIp, slug);
+      return res.json({ ok: true, role: 'admin' });
+    }
+
+    if (expectedRole !== 'admin' && (!expectedUser || (pin && safeEqual(pin, expectedUser)))) {
+      clearPinFailures(clientIp, slug);
+      return res.json({ ok: true, role: 'user' });
+    }
+
+    recordPinFailure(clientIp, slug);
+    await new Promise((r) => setTimeout(r, 450));
+    return res.status(401).json({
+      error: expectedRole === 'admin' ? 'PIN de administrador incorrecto' : 'PIN de sala incorrecto'
+    });
+  } catch (err) {
+    console.error('Error verificando PIN de sala:', err.message);
+    return res.status(500).json({ error: 'No se pudo verificar el PIN' });
+  }
+});
+
+// Controles de pantalla del local (siguiente canción: salto manual requiere PIN de admin)
 app.post('/api/screen/next', async (req, res) => {
   try {
     const roomSlug = normalizeSlug(req.body?.room || req.query.room) || 'astralx';
     const queue = await getRoomQueueOrThrow(roomSlug);
     if (!queue) return res.status(404).json({ error: 'Sala no encontrada' });
+
+    const isManual = req.body?.manual === true || String(req.body?.reason || '') === 'manual';
+    if (isManual) {
+      req.params = { ...(req.params || {}), slug: roomSlug };
+      const authorized = await authorizeAdmin(req, res, { allowPinDirect: true });
+      if (!authorized) return;
+    } else {
+      const expectedQueueId = sanitizeText(req.body?.expectedQueueId || '', 128);
+      if (expectedQueueId && queue.nowPlaying && queue.nowPlaying.queueId !== expectedQueueId) {
+        return res.json({ ok: true, nowPlaying: queue.nowPlaying, skipped: false });
+      }
+    }
+
     const next = queue.skipCurrent();
     res.json({ ok: true, nowPlaying: next });
   } catch (err) {

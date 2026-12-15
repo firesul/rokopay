@@ -1067,6 +1067,14 @@ body {
 @media (max-width: 960px) { .player-wrapper { aspect-ratio: 16 / 9; } }
 .player-wrapper iframe { width: 100%; height: 100%; border: none; display: block; }
 
+.player-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: transparent;
+  cursor: default;
+}
+
 .stage-watermark {
   position: absolute;
   right: 20px;

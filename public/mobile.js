@@ -363,9 +363,12 @@ async function createCodiOrder(
 
   try {
     const requestedBy = (requestedByEl?.value || '').trim() || 'Anónimo';
+    const roomPinHeaders = { 'Content-Type': 'application/json' };
+    const savedRoomPin = sessionStorage.getItem('rokopay_room_pin_' + roomSlug) || '';
+    if (savedRoomPin) roomPinHeaders['x-room-pin'] = savedRoomPin;
     const res = await fetch('/api/codi/qr', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: roomPinHeaders,
       body: JSON.stringify({
         songId,
         customTitle,
@@ -381,6 +384,10 @@ async function createCodiOrder(
 
     const data = await parseJsonSafe(res);
     if (!res.ok) {
+      if (res.status === 401 && data.code === 'ROOM_PIN_REQUIRED') {
+        sessionStorage.removeItem('rokopay_room_pin_' + roomSlug);
+        openRoomPinModal();
+      }
       showToast(data.error || 'No se pudo generar el cobro CoDi', 'error');
       return;
     }
@@ -499,9 +506,12 @@ if (sendPushBtn) {
 
     try {
       const requestedBy = (requestedByEl?.value || '').trim() || 'Anónimo';
+      const pnHeaders = { 'Content-Type': 'application/json' };
+      const savedRoomPin = sessionStorage.getItem('rokopay_room_pin_' + roomSlug) || '';
+      if (savedRoomPin) pnHeaders['x-room-pin'] = savedRoomPin;
       const res = await fetch('/api/codi/pn', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: pnHeaders,
         body: JSON.stringify({
           songId: pendingSnapshot.id,
           customTitle: pendingSnapshot.customTitle,
@@ -778,11 +788,73 @@ function connectWS() {
   };
 }
 
+const roomPinModal = document.getElementById('roomPinModal');
+const roomPinForm = document.getElementById('roomPinForm');
+const roomPinInput = document.getElementById('roomPinInput');
+const roomPinError = document.getElementById('roomPinError');
+const roomPinSubmitBtn = document.getElementById('roomPinSubmitBtn');
+const roomPinTitle = document.getElementById('roomPinTitle');
+let roomPinVerified = Boolean(sessionStorage.getItem('rokopay_room_pin_' + roomSlug));
+
+function openRoomPinModal(roomName) {
+  if (!roomPinModal) return;
+  if (roomName && roomPinTitle) roomPinTitle.textContent = `PIN de acceso · ${roomName}`;
+  if (roomPinError) {
+    roomPinError.textContent = '';
+    roomPinError.classList.remove('is-visible');
+  }
+  roomPinModal.classList.add('open');
+  setTimeout(() => roomPinInput && roomPinInput.focus(), 60);
+}
+
+if (roomPinForm) {
+  roomPinForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pin = (roomPinInput?.value || '').trim();
+    if (!pin) return;
+    if (roomPinError) {
+      roomPinError.textContent = '';
+      roomPinError.classList.remove('is-visible');
+    }
+    if (roomPinSubmitBtn) roomPinSubmitBtn.disabled = true;
+    try {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/verify-pin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin })
+      });
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        if (roomPinError) {
+          roomPinError.textContent = data.error || 'PIN de sala incorrecto';
+          roomPinError.classList.add('is-visible');
+        }
+        return;
+      }
+      sessionStorage.setItem('rokopay_room_pin_' + roomSlug, pin);
+      roomPinVerified = true;
+      roomPinModal.classList.remove('open');
+      showToast('Acceso a sala desbloqueado', 'success');
+    } catch (_) {
+      if (roomPinError) {
+        roomPinError.textContent = 'Error de conexión al verificar PIN';
+        roomPinError.classList.add('is-visible');
+      }
+    } finally {
+      if (roomPinSubmitBtn) roomPinSubmitBtn.disabled = false;
+    }
+  });
+}
+
 function updateStateUI(state) {
   const queue = Array.isArray(state.queue) ? state.queue : [];
 
   if (state.room?.name && roomSlug !== 'astralx') {
     document.title = `${state.room.name} — RokoPay`;
+  }
+
+  if (state.room?.hasUserPin && !roomPinVerified) {
+    openRoomPinModal(state.room.name);
   }
 
   if (state.pricing) {

@@ -77,8 +77,19 @@
               </select>
             </div>
             <div>
-              <label class="field-label" for="adminPin">PIN de dueño (4-8 dígitos)</label>
+              <label class="field-label" for="adminPin">PIN de Administrador (4-8 dígitos)</label>
               <input id="adminPin" class="input" type="password" inputmode="numeric" maxlength="8" value="1234" required />
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div>
+              <label class="field-label" for="userPin">PIN de Usuarios / Clientes (4-8 dígitos)</label>
+              <input id="userPin" class="input" type="text" inputmode="numeric" maxlength="8" value="0000" placeholder="Ej. 0000 (vacío = libre)" />
+            </div>
+            <div style="display:flex; align-items:flex-end;">
+              <p style="font-size:0.78rem; color:var(--muted); margin:0 0 6px;">
+                <strong>Usuarios:</strong> solo piden música. <strong>Admin:</strong> pausa, adelanta, estilo y panel dueño.
+              </p>
             </div>
           </div>
           <div class="form-grid-2">
@@ -220,6 +231,13 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       errEl.classList.remove('is-visible');
+      const adminPinVal = document.getElementById('adminPin').value.trim();
+      const userPinVal = (document.getElementById('userPin')?.value || '').trim();
+      if (userPinVal && userPinVal === adminPinVal) {
+        errEl.textContent = 'El PIN de usuarios y el PIN de administrador deben ser diferentes';
+        errEl.classList.add('is-visible');
+        return;
+      }
       btn.disabled = true;
       btn.classList.add('is-loading');
 
@@ -230,7 +248,8 @@
           body: JSON.stringify({
             name: document.getElementById('roomName').value,
             venueType: document.getElementById('venueType').value,
-            adminPin: document.getElementById('adminPin').value,
+            adminPin: adminPinVal,
+            userPin: userPinVal,
             normalPrice: Number(document.getElementById('normalPrice').value),
             vipPrice: Number(document.getElementById('vipPrice').value),
             theme: selectedTheme
