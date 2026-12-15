@@ -34,6 +34,13 @@
     @media (max-width: 1024px) {
       #navTvDemo { display: none; }
     }
+    @media (max-width: 560px) {
+      .header { flex-wrap: wrap; gap: 10px; }
+      .header-actions { width: 100%; justify-content: flex-start; flex-wrap: wrap; }
+      .room-card-item { flex-direction: column; align-items: flex-start; }
+      .room-card-actions { width: 100%; }
+      .room-link-row { flex-direction: column; align-items: flex-start; gap: 4px; }
+    }
   </style>
 </head>
 <body>
@@ -53,7 +60,7 @@
     </div>
 
     <div class="saas-hero">
-      <span id="saasHeroBadge" class="badge badge-live">Multi-Negocio · Neon PostgreSQL</span>
+      <span id="saasHeroBadge" class="badge badge-live">Multi-Negocio · CoDi En Vivo</span>
       <h1 id="saasHeroTitle">Crea tu propia rockola CoDi en 5 segundos</h1>
       <p id="saasHeroSub">Cada cafetería, bar, gimnasio o fiesta obtiene su propia sala privada con cobros CoDi a 0% de comisión, pantalla 16:9 para TV y tablero de ingresos en vivo.</p>
     </div>
@@ -124,7 +131,7 @@
       </div>
 
       <div id="roomsListCard" class="card">
-        <div id="roomsListKicker" class="deck-kicker" style="margin-bottom:10px;">SALAS ACTIVAS EN NEON</div>
+        <div id="roomsListKicker" class="deck-kicker" style="margin-bottom:10px;">SALAS ACTIVAS</div>
         <div id="roomsList">
           <div class="list-empty">Cargando salas...</div>
         </div>
@@ -211,7 +218,10 @@
           return `
             <div class="room-card-item">
               <div style="min-width:0;">
-                <div style="font-weight:700;">${esc(r.name)}</div>
+                <div style="font-weight:700; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span>${esc(r.name)}</span>
+                  ${r.hasUserPin ? '<span class="badge badge-pin" style="font-size:0.68rem;">Con PIN</span>' : ''}
+                </div>
                 <div style="font-size:0.78rem; color:var(--muted); font-family:var(--mono);">
                   ${esc(r.venueType)} · $${Number(r.normalPrice).toFixed(2)} / $${Number(r.vipPrice).toFixed(2)} · ${r.totalSongsPaid} pagos
                 </div>
@@ -224,7 +234,9 @@
             </div>`;
         }).join('');
       } catch (_) {
-        roomsList.innerHTML = '<div class="list-empty">No se pudieron cargar las salas.</div>';
+        roomsList.innerHTML = '<div class="list-empty">No se pudieron cargar las salas.<div style="margin-top:10px;"><button type="button" class="btn btn-ghost btn-compact" id="retryRoomsBtn">Reintentar</button></div></div>';
+        const retryBtn = document.getElementById('retryRoomsBtn');
+        if (retryBtn) retryBtn.addEventListener('click', loadRooms);
       }
     }
 
@@ -233,6 +245,16 @@
       errEl.classList.remove('is-visible');
       const adminPinVal = document.getElementById('adminPin').value.trim();
       const userPinVal = (document.getElementById('userPin')?.value || '').trim();
+      if (!/^\d{4,8}$/.test(adminPinVal)) {
+        errEl.textContent = 'El PIN de administrador debe tener entre 4 y 8 dígitos numéricos';
+        errEl.classList.add('is-visible');
+        return;
+      }
+      if (userPinVal && !/^\d{4,8}$/.test(userPinVal)) {
+        errEl.textContent = 'El PIN de usuarios debe tener entre 4 y 8 dígitos numéricos (o déjalo vacío)';
+        errEl.classList.add('is-visible');
+        return;
+      }
       if (userPinVal && userPinVal === adminPinVal) {
         errEl.textContent = 'El PIN de usuarios y el PIN de administrador deben ser diferentes';
         errEl.classList.add('is-visible');
@@ -276,7 +298,7 @@
         linkAdmin.textContent = `${origin}/s/${encodedSlug}/admin`;
 
         createdBox.classList.add('is-visible');
-        showToast('Sala creada en Neon PostgreSQL', 'success');
+        showToast('Sala creada correctamente', 'success');
         loadRooms();
       } catch (_) {
         errEl.textContent = 'Error de conexión al crear sala';

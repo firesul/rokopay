@@ -386,6 +386,7 @@ async function createCodiOrder(
     if (!res.ok) {
       if (res.status === 401 && data.code === 'ROOM_PIN_REQUIRED') {
         sessionStorage.removeItem('rokopay_room_pin_' + roomSlug);
+        roomPinVerified = false;
         openRoomPinModal();
       }
       showToast(data.error || 'No se pudo generar el cobro CoDi', 'error');
@@ -529,6 +530,12 @@ if (sendPushBtn) {
       if (sessionId !== modalSessionId) return;
 
       if (!res.ok) {
+        if (res.status === 401 && data.code === 'ROOM_PIN_REQUIRED') {
+          sessionStorage.removeItem('rokopay_room_pin_' + roomSlug);
+          roomPinVerified = false;
+          closePaymentModal();
+          openRoomPinModal();
+        }
         const msg = data.error || 'No se pudo enviar la notificación CoDi';
         setModalStatus(msg, 'is-error');
         showToast(msg, 'error');
@@ -788,6 +795,9 @@ function connectWS() {
   };
 }
 
+const roomBannerEl = document.getElementById('roomBanner');
+const roomBannerNameEl = document.getElementById('roomBannerName');
+const roomPinBadgeEl = document.getElementById('roomPinBadge');
 const roomPinModal = document.getElementById('roomPinModal');
 const roomPinForm = document.getElementById('roomPinForm');
 const roomPinInput = document.getElementById('roomPinInput');
@@ -803,7 +813,11 @@ function openRoomPinModal(roomName) {
     roomPinError.textContent = '';
     roomPinError.classList.remove('is-visible');
   }
+  if (roomPinInput) {
+    roomPinInput.value = '';
+  }
   roomPinModal.classList.add('open');
+  roomPinModal.setAttribute('aria-hidden', 'false');
   setTimeout(() => roomPinInput && roomPinInput.focus(), 60);
 }
 
@@ -816,7 +830,7 @@ if (roomPinForm) {
       roomPinError.textContent = '';
       roomPinError.classList.remove('is-visible');
     }
-    if (roomPinSubmitBtn) roomPinSubmitBtn.disabled = true;
+    setButtonLoading(roomPinSubmitBtn, true, 'Verificando...');
     try {
       const res = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/verify-pin`, {
         method: 'POST',
@@ -834,6 +848,7 @@ if (roomPinForm) {
       sessionStorage.setItem('rokopay_room_pin_' + roomSlug, pin);
       roomPinVerified = true;
       roomPinModal.classList.remove('open');
+      roomPinModal.setAttribute('aria-hidden', 'true');
       showToast('Acceso a sala desbloqueado', 'success');
     } catch (_) {
       if (roomPinError) {
@@ -841,7 +856,7 @@ if (roomPinForm) {
         roomPinError.classList.add('is-visible');
       }
     } finally {
-      if (roomPinSubmitBtn) roomPinSubmitBtn.disabled = false;
+      setButtonLoading(roomPinSubmitBtn, false);
     }
   });
 }
@@ -849,8 +864,17 @@ if (roomPinForm) {
 function updateStateUI(state) {
   const queue = Array.isArray(state.queue) ? state.queue : [];
 
-  if (state.room?.name && roomSlug !== 'astralx') {
-    document.title = `${state.room.name} — RokoPay`;
+  if (state.room?.name) {
+    if (roomSlug !== 'astralx') {
+      document.title = `${state.room.name} — RokoPay`;
+    }
+    if (roomBannerEl && roomBannerNameEl) {
+      roomBannerNameEl.textContent = `Sala · ${state.room.name}`;
+      roomBannerEl.style.display = 'flex';
+    }
+  }
+  if (roomPinBadgeEl) {
+    roomPinBadgeEl.style.display = state.room?.hasUserPin ? 'inline-flex' : 'none';
   }
 
   if (state.room?.hasUserPin && !roomPinVerified) {

@@ -440,10 +440,14 @@
       try {
         const res = await fetch('/api/screen/next', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ room: roomSlug })
+          headers: { 'Content-Type': 'application/json', 'x-admin-token': currentToken },
+          body: JSON.stringify({ room: roomSlug, manual: true })
         });
         const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          forceLockUI(data.error || 'Sesión expirada. Ingresa tu PIN.');
+          return;
+        }
         if (!res.ok) {
           showToast(data.error || 'No se pudo avanzar la canción', 'error');
           return;

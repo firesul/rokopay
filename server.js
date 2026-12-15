@@ -430,19 +430,25 @@ app.get('/api/catalog', async (req, res) => {
 // API Multi-Salas
 app.get('/api/rooms', async (req, res) => {
   try {
-    const rooms = db.isDbEnabled()
-      ? await db.listRooms()
-      : [
-          {
-            slug: 'astralx',
-            name: 'RokoPay · AstralX',
-            venueType: 'Sala Principal',
-            normalPrice: 0.01,
-            vipPrice: 0.05,
-            totalRevenue: 0,
-            totalSongsPaid: 0
-          }
-        ];
+    let rooms;
+    if (db.isDbEnabled()) {
+      rooms = await db.listRooms();
+    } else {
+      if (roomManager.rooms.size === 0 || !roomManager.rooms.has('astralx')) {
+        await getRoomQueueOrThrow('astralx');
+      }
+      rooms = Array.from(roomManager.rooms.values()).map((q) => ({
+        slug: q.slug,
+        name: q.name,
+        venueType: q.venueType,
+        normalPrice: q.pricing.normal.amount,
+        vipPrice: q.pricing.priority.amount,
+        hasUserPin: q.hasUserPin(),
+        theme: q.theme,
+        totalRevenue: q.totalRevenue,
+        totalSongsPaid: q.totalSongsPaid
+      }));
+    }
     res.json({ rooms, dbEnabled: db.isDbEnabled() });
   } catch (err) {
     res.status(500).json({ error: 'Error listando salas' });
@@ -938,6 +944,49 @@ async function resolveSongTrack(queue, { songId, customTitle, customArtist, body
   };
 }
 
+async function verifyRoomAccessForOrder(req, res, queue) {
+  if (!queue.hasUserPin()) return true;
+
+  const adminToken = sanitizeText(req.headers['x-admin-token'], 128);
+  const activeSession = activeAdminSessions.get(queue.slug);
+  if (adminToken && activeSession) {
+    const isFresh = Date.now() - activeSession.lastSeenAt <= ADMIN_SESSION_TTL_MS;
+    if (isFresh && safeEqualString(adminToken, activeSession.token)) {
+      activeSession.lastSeenAt = Date.now();
+      return true;
+    }
+    if (!isFresh) {
+      activeAdminSessions.delete(queue.slug);
+    }
+  }
+
+  const providedPin = String(req.headers['x-room-pin'] || req.headers['x-admin-pin'] || req.body?.roomPin || '').trim();
+  if (!providedPin) {
+    res.status(401).json({ error: 'Ingresa el PIN de la sala para pedir canciones', code: 'ROOM_PIN_REQUIRED' });
+    return false;
+  }
+
+  const clientIp = getClientIp(req);
+  const lock = checkPinRateLimit(clientIp, queue.slug);
+  if (lock) {
+    res.status(429).json({ error: lock.message, retryAfterSec: lock.retryAfterSec, code: 'PIN_LOCKED' });
+    return false;
+  }
+
+  const validPin = safeEqualString(providedPin, queue.getUserPin()) || safeEqualString(providedPin, queue.getAdminPin());
+  if (validPin) {
+    clearPinFailures(clientIp, queue.slug);
+    return true;
+  }
+
+  const fail = await registerPinFailure(clientIp, queue.slug);
+  res.status(fail.status).json({
+    error: fail.message,
+    code: fail.status === 429 ? 'PIN_LOCKED' : 'ROOM_PIN_REQUIRED'
+  });
+  return false;
+}
+
 // Crear cobro CoDi (QR) vía API de Pey
 app.post('/api/codi/qr', async (req, res) => {
   try {
@@ -963,15 +1012,8 @@ app.post('/api/codi/qr', async (req, res) => {
       return res.status(400).json({ error: 'Nivel de prioridad inválido' });
     }
 
-    if (queue.hasUserPin()) {
-      const providedPin = String(req.headers['x-room-pin'] || req.headers['x-admin-pin'] || req.body?.roomPin || '').trim();
-      const adminToken = String(req.headers['x-admin-token'] || '').trim();
-      const activeSession = activeAdminSessions.get(queue.slug);
-      const validToken = Boolean(adminToken && activeSession && activeSession.expiresAt > Date.now() && safeEqual(adminToken, activeSession.token));
-      const validPin = Boolean(providedPin && (safeEqual(providedPin, queue.getUserPin()) || safeEqual(providedPin, queue.getAdminPin())));
-      if (!validToken && !validPin) {
-        return res.status(401).json({ error: 'Ingresa el PIN de la sala para pedir canciones', code: 'ROOM_PIN_REQUIRED' });
-      }
+    if (!(await verifyRoomAccessForOrder(req, res, queue))) {
+      return;
     }
 
     const track = await resolveSongTrack(queue, {
@@ -1054,15 +1096,8 @@ app.post('/api/codi/pn', async (req, res) => {
       return res.status(400).json({ error: 'Nivel de prioridad inválido' });
     }
 
-    if (queue.hasUserPin()) {
-      const providedPin = String(req.headers['x-room-pin'] || req.headers['x-admin-pin'] || req.body?.roomPin || '').trim();
-      const adminToken = String(req.headers['x-admin-token'] || '').trim();
-      const activeSession = activeAdminSessions.get(queue.slug);
-      const validToken = Boolean(adminToken && activeSession && activeSession.expiresAt > Date.now() && safeEqual(adminToken, activeSession.token));
-      const validPin = Boolean(providedPin && (safeEqual(providedPin, queue.getUserPin()) || safeEqual(providedPin, queue.getAdminPin())));
-      if (!validToken && !validPin) {
-        return res.status(401).json({ error: 'Ingresa el PIN de la sala para pedir canciones', code: 'ROOM_PIN_REQUIRED' });
-      }
+    if (!(await verifyRoomAccessForOrder(req, res, queue))) {
+      return;
     }
 
     const cleanPhone = String(phoneNumber || '').replace(/\D/g, '');
@@ -1177,14 +1212,14 @@ app.post('/api/codi/demo-pay/:id', async (req, res) => {
 // Verificar PIN de sala (distingue rol 'admin' vs 'user' con protección anti-fuerza bruta)
 app.post('/api/rooms/:slug/verify-pin', async (req, res) => {
   try {
-    const slug = normalizeSlug(req.params.slug);
+    const slug = normalizeSlug(req.params.slug) || 'astralx';
     const room = await resolveRoomForAuth(slug);
     if (!room) return res.status(404).json({ error: 'Sala no encontrada' });
 
     const clientIp = getClientIp(req);
-    const lockErr = checkPinRateLimit(clientIp, slug);
-    if (lockErr) {
-      return res.status(429).json({ error: lockErr });
+    const lock = checkPinRateLimit(clientIp, slug);
+    if (lock) {
+      return res.status(429).json({ error: lock.message, retryAfterSec: lock.retryAfterSec });
     }
 
     const pin = String(req.body?.pin || '').trim();
@@ -1192,21 +1227,23 @@ app.post('/api/rooms/:slug/verify-pin', async (req, res) => {
     const expectedAdmin = String(room.adminPin || '1234');
     const expectedUser = String(room.userPin || '');
 
-    if (pin && safeEqual(pin, expectedAdmin)) {
+    if (pin && safeEqualString(pin, expectedAdmin)) {
       clearPinFailures(clientIp, slug);
       return res.json({ ok: true, role: 'admin' });
     }
 
-    if (expectedRole !== 'admin' && (!expectedUser || (pin && safeEqual(pin, expectedUser)))) {
-      clearPinFailures(clientIp, slug);
-      return res.json({ ok: true, role: 'user' });
+    if (expectedRole !== 'admin') {
+      if (!expectedUser) {
+        return res.json({ ok: true, role: 'user' });
+      }
+      if (pin && safeEqualString(pin, expectedUser)) {
+        clearPinFailures(clientIp, slug);
+        return res.json({ ok: true, role: 'user' });
+      }
     }
 
-    recordPinFailure(clientIp, slug);
-    await new Promise((r) => setTimeout(r, 450));
-    return res.status(401).json({
-      error: expectedRole === 'admin' ? 'PIN de administrador incorrecto' : 'PIN de sala incorrecto'
-    });
+    const fail = await registerPinFailure(clientIp, slug);
+    return res.status(fail.status).json({ error: fail.message });
   } catch (err) {
     console.error('Error verificando PIN de sala:', err.message);
     return res.status(500).json({ error: 'No se pudo verificar el PIN' });
@@ -1227,7 +1264,12 @@ app.post('/api/screen/next', async (req, res) => {
       if (!authorized) return;
     } else {
       const expectedQueueId = sanitizeText(req.body?.expectedQueueId || '', 128);
-      if (expectedQueueId && queue.nowPlaying && queue.nowPlaying.queueId !== expectedQueueId) {
+      if (!expectedQueueId || !queue.nowPlaying || queue.nowPlaying.queueId !== expectedQueueId) {
+        return res.json({ ok: true, nowPlaying: queue.nowPlaying, skipped: false });
+      }
+      const reason = String(req.body?.reason || '').trim();
+      const elapsedMs = Date.now() - Number(queue.nowPlaying.startedAt || 0);
+      if (reason !== 'error' && elapsedMs < 5000) {
         return res.json({ ok: true, nowPlaying: queue.nowPlaying, skipped: false });
       }
     }
