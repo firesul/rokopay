@@ -775,6 +775,10 @@ function connectWS() {
     }
     if (msg.type === 'state' && msg.data) {
       updateStateUI(msg.data);
+    } else if (msg.type === 'theme' && msg.data?.theme) {
+      if (window.RokoTheme) {
+        window.RokoTheme.apply(msg.data.theme, { themeVersion: msg.data.themeVersion });
+      }
     } else if (msg.type === 'event' && msg.event === 'payment_confirmed') {
       if (msg.data?.orderId && msg.data.orderId === currentOrderId) {
         handleOrderPaid(msg.data.orderId, modalSessionId);
@@ -893,7 +897,7 @@ function updateStateUI(state) {
   }
 
   if (state.theme && window.RokoTheme) {
-    window.RokoTheme.apply(state.theme);
+    window.RokoTheme.apply(state.theme, { themeVersion: state.themeVersion });
   }
 
   if (state.pey && modeBadgeEl) {

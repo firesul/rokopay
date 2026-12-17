@@ -106,10 +106,34 @@
     watermarkLogo: ''
   };
 
+  const THEME_SIGNATURE_KEYS = [
+    'preset',
+    'bg',
+    'surface',
+    'accent',
+    'secondary',
+    'text',
+    'bgStyle',
+    'dotDensity',
+    'watermarkMode',
+    'watermarkText',
+    'watermarkLogo'
+  ];
+
   let activeTheme = { ...DEFAULT_THEME };
   let committedTheme = { ...DEFAULT_THEME };
+  let lastAppliedSignature = null;
+  let lastAppliedVersion = null;
   let editorOpen = false;
   let editorEl = null;
+
+  function getThemeSignature(themeObj) {
+    const sig = {};
+    for (const key of THEME_SIGNATURE_KEYS) {
+      sig[key] = themeObj[key] ?? '';
+    }
+    return JSON.stringify(sig);
+  }
 
   function detectRoomSlug() {
     const m = window.location.pathname.match(/^\/s\/([a-z0-9-]+)(?:\/|$)/i);
@@ -168,14 +192,27 @@
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
 
-  function applyTheme(themeObj, { commit = true } = {}) {
-    if (!themeObj || typeof themeObj !== 'object') return;
+  function applyTheme(themeObj, { commit = true, themeVersion = null } = {}) {
+    if (!themeObj || typeof themeObj !== 'object') return false;
     const merged = {
       ...DEFAULT_THEME,
       ...themeObj
     };
+    const nextVersion = typeof themeVersion === 'string' && themeVersion ? themeVersion : null;
+    const sameVersion = Boolean(nextVersion && lastAppliedVersion && nextVersion === lastAppliedVersion);
+    const nextSignature = sameVersion ? lastAppliedSignature : getThemeSignature(merged);
+    const isSameTheme = sameVersion || (lastAppliedSignature !== null && nextSignature === lastAppliedSignature);
+
     activeTheme = merged;
     if (commit) committedTheme = { ...merged };
+
+    if (isSameTheme) {
+      if (nextVersion) lastAppliedVersion = nextVersion;
+      return false;
+    }
+
+    lastAppliedSignature = nextSignature;
+    lastAppliedVersion = nextVersion;
 
     const root = document.documentElement;
     const isLight = relativeLuminance(merged.bg) > 0.45;
@@ -227,6 +264,7 @@
     window.dispatchEvent(new CustomEvent('rokotheme:change', {
       detail: { theme: { ...merged }, commit }
     }));
+    return true;
   }
 
   /* =========================================================
@@ -242,7 +280,7 @@
       this.pointer = { x: -9999, y: -9999, active: false };
       this.ripples = [];
       this.theme = { ...activeTheme };
-      this.isLight = false;
+      this.isLight = relativeLuminance(activeTheme.bg) > 0.45;
       this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       this.rafId = null;
       this.time = 0;
@@ -925,7 +963,7 @@
           throw new Error(data.error || 'No se pudo guardar el tema');
         }
         if (pin) sessionStorage.setItem('rokopay_pin_' + currentSlug, pin);
-        applyTheme(data.theme, { commit: true });
+        applyTheme(data.theme, { commit: true, themeVersion: data.themeVersion });
         feedbackEl.textContent = '✔ Estilo guardado en Neon y sincronizado en vivo con toda la sala.';
         feedbackEl.className = 'ts-feedback is-ok';
         setTimeout(() => closeEditor(false), 950);
@@ -1003,8 +1041,8 @@
   window.RokoTheme = {
     PRESETS,
     DEFAULT_THEME,
-    apply: (theme) => applyTheme(theme, { commit: true }),
-    preview: (theme) => applyTheme(theme, { commit: false }),
+    apply: (theme, opts) => applyTheme(theme, { ...(opts || {}), commit: true }),
+    preview: (theme, opts) => applyTheme(theme, { ...(opts || {}), commit: false }),
     openEditor,
     closeEditor,
     getCurrent: () => ({ ...activeTheme })

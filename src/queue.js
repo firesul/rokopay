@@ -1,4 +1,5 @@
 // Gestión de catálogo, cola de reproducción multi-sala en tiempo real, prioridad VIP y persistencia Neon
+const crypto = require('crypto');
 const db = require('./db');
 
 const DEFAULT_CATALOG = [
@@ -101,6 +102,15 @@ function normalizeTheme(raw = {}) {
   };
 }
 
+function computeThemeVersion(theme) {
+  const normalized = normalizeTheme(theme);
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify(normalized))
+    .digest('hex')
+    .slice(0, 16);
+}
+
 const MAX_SEEN_TX_IDS = 2000;
 
 class RokoQueue {
@@ -118,6 +128,7 @@ class RokoQueue {
       priority: { label: 'Prioridad VIP', amount: Number(roomConfig.vipPrice) || 0.05, priority: true }
     };
     this.theme = normalizeTheme(roomConfig.theme);
+    this.themeVersion = computeThemeVersion(this.theme);
     this.catalog = [...DEFAULT_CATALOG];
     this.queue = [];
     this.nowPlaying = null;
@@ -146,7 +157,7 @@ class RokoQueue {
   }
 
   notify() {
-    const state = this.getState();
+    const state = this.getState({ includeTheme: false });
     for (const fn of this.listeners) {
       fn(state);
     }
@@ -160,7 +171,7 @@ class RokoQueue {
 
   updateTheme(themePatch) {
     this.theme = normalizeTheme({ ...this.theme, ...(themePatch || {}) });
-    this.notify();
+    this.themeVersion = computeThemeVersion(this.theme);
     return this.theme;
   }
 
@@ -175,6 +186,7 @@ class RokoQueue {
       this.pricing.priority.amount = Number(snapshot.room.vipPrice) || 0.05;
       if (snapshot.room.theme && Object.keys(snapshot.room.theme).length > 0) {
         this.theme = normalizeTheme(snapshot.room.theme);
+        this.themeVersion = computeThemeVersion(this.theme);
       }
     }
     if (snapshot.stats) {
@@ -304,8 +316,8 @@ class RokoQueue {
     this.notify();
   }
 
-  getState() {
-    return {
+  getState({ includeTheme = false } = {}) {
+    const state = {
       room: {
         slug: this.slug,
         name: this.name,
@@ -321,8 +333,12 @@ class RokoQueue {
         queueLength: this.queue.length
       },
       pricing: this.pricing,
-      theme: this.theme
+      themeVersion: this.themeVersion
     };
+    if (includeTheme) {
+      state.theme = this.theme;
+    }
+    return state;
   }
 }
 
@@ -375,4 +391,4 @@ class RoomManager {
   }
 }
 
-module.exports = { RokoQueue, RoomManager, PRICING: DEFAULT_PRICING, DEFAULT_THEME, normalizeTheme };
+module.exports = { RokoQueue, RoomManager, PRICING: DEFAULT_PRICING, DEFAULT_THEME, normalizeTheme, computeThemeVersion };

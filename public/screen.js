@@ -588,18 +588,23 @@ function renderScreenState(state) {
   const queue = Array.isArray(state.queue) ? state.queue : [];
   hasActiveSession = Boolean(state.nowPlaying || queue.length > 0);
 
+  const prevRoomName = currentRoomName;
   if (state.room?.name) {
     currentRoomName = state.room.name;
     if (roomSlug !== 'astralx') {
       document.title = `${state.room.name} — Pantalla RokoPay`;
     }
   }
+  const roomNameChanged = currentRoomName !== prevRoomName;
 
+  let themeDispatched = false;
   if (state.theme && window.RokoTheme) {
     currentThemeState = state.theme;
-    window.RokoTheme.apply(state.theme);
+    themeDispatched = Boolean(window.RokoTheme.apply(state.theme, { themeVersion: state.themeVersion }));
   }
-  renderStageWatermark(state.theme || currentThemeState, currentRoomName);
+  if (roomNameChanged && !themeDispatched) {
+    renderStageWatermark(state.theme || currentThemeState, currentRoomName);
+  }
 
   if (state.pey && screenModeBadge) {
     const isDemo = state.pey.mode === 'demo';
@@ -638,25 +643,123 @@ function renderScreenState(state) {
     updatePlayerLockUI();
   }
 
+  reconcileQueueList(queue);
+}
+
+function createQueueItemElement(key) {
+  const itemEl = document.createElement('div');
+  itemEl.className = 'queue-item';
+  itemEl.dataset.queueId = key;
+
+  const img = document.createElement('img');
+  img.className = 'song-thumb';
+  img.alt = '';
+  img.loading = 'lazy';
+
+  const body = document.createElement('div');
+  body.className = 'queue-item-body';
+
+  const titleEl = document.createElement('div');
+  titleEl.className = 'queue-item-title';
+
+  const metaEl = document.createElement('div');
+  metaEl.className = 'queue-item-meta';
+  const artistNode = document.createTextNode('');
+  const requestedByEl = document.createElement('strong');
+  metaEl.appendChild(artistNode);
+  metaEl.appendChild(requestedByEl);
+
+  body.appendChild(titleEl);
+  body.appendChild(metaEl);
+
+  const tierEl = document.createElement('span');
+
+  itemEl.appendChild(img);
+  itemEl.appendChild(body);
+  itemEl.appendChild(tierEl);
+  return itemEl;
+}
+
+function reconcileQueueList(queue) {
+  if (!queueList) return;
   if (!queue.length) {
-    queueList.innerHTML = `<div class="queue-empty">La cola está vacía.</div>`;
-  } else {
-    queueList.innerHTML = queue
-      .map((item, idx) => {
-        const thumbUrl = item.youtubeId
-          ? `https://i.ytimg.com/vi/${encodeURIComponent(item.youtubeId)}/hqdefault.jpg`
-          : '/assets/rokopay-logo.png';
-        return `
-      <div class="queue-item ${item.priority ? 'vip' : ''}">
-        <img class="song-thumb" src="${escapeHtml(thumbUrl)}" alt="" loading="lazy" />
-        <div class="queue-item-body">
-          <div class="queue-item-title">#${idx + 1} ${escapeHtml(item.title)}</div>
-          <div class="queue-item-meta">${escapeHtml(item.artist)}, por <strong>${escapeHtml(item.requestedBy)}</strong></div>
-        </div>
-        ${item.priority ? '<span class="badge badge-vip">VIP</span>' : '<span class="queue-tier-normal">Normal</span>'}
-      </div>`;
-      })
-      .join('');
+    const existingEmpty = queueList.children.length === 1 && queueList.firstElementChild?.classList.contains('queue-empty');
+    if (!existingEmpty || queueList.firstElementChild.textContent !== 'La cola está vacía.') {
+      queueList.innerHTML = `<div class="queue-empty">La cola está vacía.</div>`;
+    }
+    return;
+  }
+
+  const desiredKeys = new Set();
+  const keyedItems = queue.map((item, idx) => {
+    const key = String(item.queueId ?? item.orderId ?? `${item.youtubeId || item.songId || 'song'}-${idx}`);
+    desiredKeys.add(key);
+    return { item, idx, key };
+  });
+
+  const existingById = new Map();
+  for (const child of Array.from(queueList.children)) {
+    const key = child.dataset?.queueId;
+    if (key && desiredKeys.has(key) && !existingById.has(key)) {
+      existingById.set(key, child);
+    } else {
+      child.remove();
+    }
+  }
+
+  for (const { item, idx, key } of keyedItems) {
+    let el = existingById.get(key);
+    if (!el) {
+      el = createQueueItemElement(key);
+    }
+
+    const isVip = Boolean(item.priority);
+    el.classList.toggle('vip', isVip);
+
+    const thumbUrl = item.youtubeId
+      ? `https://i.ytimg.com/vi/${encodeURIComponent(item.youtubeId)}/hqdefault.jpg`
+      : '/assets/rokopay-logo.png';
+    const img = el.querySelector('.song-thumb');
+    if (img && img.dataset.thumbSrc !== thumbUrl) {
+      img.dataset.thumbSrc = thumbUrl;
+      img.src = thumbUrl;
+    }
+
+    const titleEl = el.querySelector('.queue-item-title');
+    const nextTitle = `#${idx + 1} ${item.title || ''}`;
+    if (titleEl && titleEl.textContent !== nextTitle) {
+      titleEl.textContent = nextTitle;
+    }
+
+    const metaEl = el.querySelector('.queue-item-meta');
+    const artistText = `${item.artist || ''}, por `;
+    const requestedByText = String(item.requestedBy || '');
+    if (metaEl && (metaEl.dataset.artist !== artistText || metaEl.dataset.requestedBy !== requestedByText)) {
+      metaEl.dataset.artist = artistText;
+      metaEl.dataset.requestedBy = requestedByText;
+      const strongEl = metaEl.querySelector('strong');
+      if (metaEl.firstChild && metaEl.firstChild.nodeType === Node.TEXT_NODE) {
+        metaEl.firstChild.nodeValue = artistText;
+      } else {
+        metaEl.insertBefore(document.createTextNode(artistText), strongEl || null);
+      }
+      if (strongEl) {
+        strongEl.textContent = requestedByText;
+      }
+    }
+
+    const tierEl = el.lastElementChild;
+    const nextPriorityStr = isVip ? '1' : '0';
+    if (tierEl && tierEl.dataset.priority !== nextPriorityStr) {
+      tierEl.dataset.priority = nextPriorityStr;
+      tierEl.className = isVip ? 'badge badge-vip' : 'queue-tier-normal';
+      tierEl.textContent = isVip ? 'VIP' : 'Normal';
+    }
+
+    const currentChild = queueList.children[idx];
+    if (currentChild !== el) {
+      queueList.insertBefore(el, currentChild || null);
+    }
   }
 }
 
@@ -729,6 +832,13 @@ function connectWS() {
     }
     if (msg.type === 'state' && msg.data) {
       renderScreenState(msg.data);
+    } else if (msg.type === 'theme' && msg.data?.theme) {
+      currentThemeState = msg.data.theme;
+      if (window.RokoTheme) {
+        window.RokoTheme.apply(msg.data.theme, { themeVersion: msg.data.themeVersion });
+      } else {
+        renderStageWatermark(currentThemeState, currentRoomName);
+      }
     } else if (msg.type === 'event' && msg.event === 'payment_confirmed') {
       const s = msg.data?.song;
       if (s) {

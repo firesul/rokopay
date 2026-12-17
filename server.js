@@ -400,7 +400,7 @@ app.get('/api/state', async (req, res) => {
     const queue = await getRoomQueueOrThrow(req.query.room || 'astralx');
     if (!queue) return res.status(404).json({ error: 'Sala no encontrada' });
     res.json({
-      ...queue.getState(),
+      ...queue.getState({ includeTheme: true }),
       pey: peyService.getModeInfo()
     });
   } catch (err) {
@@ -444,7 +444,6 @@ app.get('/api/rooms', async (req, res) => {
         normalPrice: q.pricing.normal.amount,
         vipPrice: q.pricing.priority.amount,
         hasUserPin: q.hasUserPin(),
-        theme: q.theme,
         totalRevenue: q.totalRevenue,
         totalSongsPaid: q.totalSongsPaid
       }));
@@ -707,7 +706,7 @@ app.get('/api/rooms/:slug/admin', async (req, res) => {
       },
       recentOrders: adminData.recentOrders,
       topSongs: adminData.topSongs,
-      liveState: queue.getState(),
+      liveState: queue.getState({ includeTheme: false }),
       pey: peyService.getModeInfo()
     });
   } catch (err) {
@@ -762,8 +761,15 @@ app.post('/api/rooms/:slug/theme', async (req, res) => {
     if (db.isDbEnabled()) {
       await db.updateRoomTheme(room.slug, nextTheme);
     }
-    queue.updateTheme(nextTheme);
-    res.json({ ok: true, theme: nextTheme });
+    const updatedTheme = queue.updateTheme(nextTheme);
+    broadcastToRoom(room.slug, {
+      type: 'theme',
+      data: {
+        theme: updatedTheme,
+        themeVersion: queue.themeVersion
+      }
+    });
+    res.json({ ok: true, theme: updatedTheme, themeVersion: queue.themeVersion });
   } catch (err) {
     console.error('Error actualizando tema:', err.message);
     res.status(500).json({ error: 'No se pudo actualizar el tema de la sala' });
@@ -1342,7 +1348,7 @@ wss.on('connection', async (ws, req) => {
     ws.send(
       JSON.stringify({
         type: 'state',
-        data: { ...queue.getState(), pey: peyService.getModeInfo() }
+        data: { ...queue.getState({ includeTheme: true }), pey: peyService.getModeInfo() }
       })
     );
   } catch (_) {}
