@@ -44,7 +44,7 @@ async function getRoom(slug) {
 async function listRooms() {
   if (!pool) return [];
   const { rows } = await pool.query(
-    `SELECT r.slug, r.name, r.venue_type AS "venueType", r.normal_price::float AS "normalPrice", r.vip_price::float AS "vipPrice", (COALESCE(r.user_pin, '') <> '') AS "hasUserPin", COALESCE(r.theme, '{}'::jsonb) AS theme, r.created_at AS "createdAt",
+    `SELECT r.slug, r.name, r.venue_type AS "venueType", r.normal_price::float AS "normalPrice", r.vip_price::float AS "vipPrice", (COALESCE(r.user_pin, '') <> '') AS "hasUserPin", r.created_at AS "createdAt",
             COALESCE(SUM(CASE WHEN o.status = 'PAID' THEN o.amount ELSE 0 END), 0)::float AS "totalRevenue",
             COUNT(CASE WHEN o.status = 'PAID' THEN 1 END)::int AS "totalSongsPaid"
      FROM rooms r

@@ -329,7 +329,7 @@
         if (logoutBtn) logoutBtn.style.display = 'inline-flex';
         document.getElementById('roomBadge').textContent = data.room.name;
         if (data.room?.theme && window.RokoTheme) {
-          window.RokoTheme.apply(data.room.theme);
+          window.RokoTheme.apply(data.room.theme, { themeVersion: data.liveState?.themeVersion });
         }
         document.getElementById('kpiToday').textContent = `$${Number(data.kpis.todayRevenue).toFixed(2)} MXN`;
         document.getElementById('kpiTotal').textContent = `$${Number(data.kpis.totalRevenue).toFixed(2)} MXN`;
@@ -572,7 +572,10 @@
         try {
           const msg = JSON.parse(evt.data);
           if (msg.type === 'state' && msg.data?.theme && window.RokoTheme) {
-            window.RokoTheme.apply(msg.data.theme);
+            window.RokoTheme.apply(msg.data.theme, { themeVersion: msg.data.themeVersion });
+          }
+          if (msg.type === 'theme' && msg.data?.theme && window.RokoTheme) {
+            window.RokoTheme.apply(msg.data.theme, { themeVersion: msg.data.themeVersion });
           }
           if (msg.type === 'event' && msg.event === 'admin_session_replaced') {
             if (msg.data?.activeSessionId && msg.data.activeSessionId !== currentSessionId) {
